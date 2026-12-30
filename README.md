@@ -2,6 +2,8 @@
 
 Lista de presença com QR Code, assinatura no celular ou no computador, painel de administração e telão de sorteio. A aplicação roda em PHP e PostgreSQL, com JavaScript e CSS próprios.
 
+Para continuar o desenvolvimento, leia o [CLAUDE.md](CLAUDE.md): ele traz o que falta fazer, onde fica cada coisa, as regras do código e o histórico de mudanças.
+
 ## Instalação
 
 1. Use PHP 8.2 ou superior com as extensões `pdo_pgsql` e `iconv`. Aponte a raiz pública da hospedagem para a pasta `public/`.
@@ -12,11 +14,31 @@ Lista de presença com QR Code, assinatura no celular ou no computador, painel d
 
 O SQL é uma instalação inicial vazia. CPF, assinatura, credenciais, eventos e resultados ficam no banco configurado na aplicação.
 
-Em uma instalação existente, execute o SQL atualizado ou rode `php bin/setup.php schema` novamente para habilitar suplentes. Os resultados de sorteios anteriores continuam disponíveis.
+Em uma instalação existente, execute o SQL atualizado ou rode `php bin/setup.php schema` novamente para habilitar suplentes e o sorteio por brinde. Os resultados de sorteios anteriores continuam disponíveis.
 
 Se a hospedagem separar as contas do banco, use a conta de instalação para rodar os passos 3 e 4. A conta da aplicação precisa de `USAGE` no schema e nas sequências. Nas tabelas com prefixo `gazin_eventos_`, conceda leitura em `administradores`, leitura, inserção e exclusão em `departamentos`, `presencas` e `resultados`, e leitura, inserção, atualização e exclusão em `tentativas_login`, `brindes` e `eventos`.
 
-## Executar localmente
+## Executar com Docker
+
+É o caminho mais simples para desenvolver, porque já traz o PHP com `pdo_pgsql` e um PostgreSQL só do projeto. Com o Docker aberto, copie o modelo e troque a senha no `.env` criado (ele fica fora do Git).
+
+```powershell
+Copy-Item .env.example .env
+```
+
+Na primeira vez, suba os containers, instale as tabelas e crie o acesso ao painel. No PowerShell:
+
+```powershell
+docker compose up -d --build
+docker compose exec web php bin/setup.php schema
+$env:GAZIN_ADMIN_PASSWORD = 'senha_do_painel_com_12_ou_mais'
+docker compose exec -e GAZIN_ADMIN_PASSWORD web php bin/setup.php admin organizador
+Remove-Item Env:GAZIN_ADMIN_PASSWORD
+```
+
+Abra [http://127.0.0.1:8000/](http://127.0.0.1:8000/). Nos dias seguintes basta `docker compose up -d`, e `docker compose stop` para parar. Os dados ficam no volume `dados`; `docker compose down -v` apaga tudo. O `.env` e o banco são de cada computador, então cada pessoa cria os seus. O servidor só aceita acesso da própria máquina e serve para desenvolvimento, não para o evento.
+
+## Executar localmente sem Docker
 
 Com a conexão e as tabelas prontas, inicie o servidor de desenvolvimento na raiz do projeto.
 
@@ -35,13 +57,17 @@ php -d "extension_dir=$phpExt" -d extension=pdo_pgsql -S 127.0.0.1:8000 -t publi
 
 ## Usar no evento
 
+O painel de cada evento tem três abas: **Dashboard** (próximo passo, números e QR Code), **Sorteio** e **Lista de presença**.
+
 1. Crie o evento com nome, data e departamentos. Copie o link ou imprima o cartaz pelo painel.
 2. Abra o telão para exibir o QR Code e acompanhar o total de presenças. O QR leva à página do evento. Ao tocar em **Registrar presença**, o funcionário abre o formulário e pode assinar com dedo, mouse ou trackpad.
-3. Cadastre os brindes, encerre a lista e clique em **Sortear todos os brindes**. O telão aberto se atualiza e revela todos os resultados de uma vez.
+3. Cadastre os brindes e clique em **Encerrar lista de presença**. Com o telão aberto e o botão **Ativar som** clicado nele, escolha o brinde, a quantidade e o modo (**Roleta** ou **Suspense**) e clique em **Sortear brinde**. Quem já ganhou não participa dos próximos. Também é possível sortear de uma vez tudo o que resta. No fim, clique em **Finalizar sorteio** e indique os suplentes, se quiser.
 4. Volte ao painel ou ao telão para consultar o resultado salvo. A ficha no painel administrativo mostra o CPF, a assinatura e o texto aceito pelo participante.
-5. Para remover um evento, abra **Excluir evento** no fim do painel desse evento e confirme. O painel apaga a lista de presença, os brindes e os resultados vinculados.
+5. Para remover um evento, clique em **Excluir evento** no fim do painel desse evento e confirme. O painel apaga a lista de presença, os brindes e os resultados vinculados.
 
 Na lista de presença, busque por nome ou filtre por departamento. **Exportar CSV** baixa todos os registros correspondentes aos filtros, com nome, departamento e horário, em um formato que abre no Excel.
+
+Na criação do evento, os departamentos podem ser separados por vírgula, ponto, ponto e vírgula ou quebra de linha. O botão **Adicionar todos** usa a lista de [src/departamentos.php](src/departamentos.php), que é provisória, somada aos departamentos de eventos anteriores.
 
 **Duplicar evento** abre uma cópia dos departamentos para revisão e reaproveita os brindes. Escolha a data e crie a cópia para gerar outro QR Code e uma lista vazia.
 

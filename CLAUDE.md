@@ -1,0 +1,109 @@
+# Gazin Eventos (SIPAT 2027)
+
+Contexto para o Claude e para quem assumir o projeto. Instalação e uso estão no [README.md](README.md).
+
+O projeto passa de um aprendiz para outro, às vezes a cada dia. **Ao terminar o trabalho, atualize as seções "Situação" e "Histórico" deste arquivo.** Responda em português e explique sem supor experiência com PHP, Docker ou Git.
+
+## O que foi pedido
+
+Vinicius, da T.I., pediu:
+
+- QR Code que o funcionário lê no celular e abre um formulário com nome, CPF, departamento, assinatura e checkbox "Eu concordo que estou presente no evento...";
+- área administrativa simples para sortear brindes entre quem preencheu a lista;
+- tela com o nome do sorteado e o brinde, **com todos aparecendo de uma vez**. O sorteio por brinde veio depois, então mantenha também a opção de sortear tudo junto.
+
+## Situação
+
+Atualizado em 30/12/2026. Tudo o que foi pedido funciona no ambiente local. Falta:
+
+- [ ] Hospedar com HTTPS e PostgreSQL (depende da T.I.). O servidor do `compose.yaml` é só para desenvolvimento.
+- [ ] Preencher `GAZIN_BASE_URL` com o endereço final **antes** de imprimir o QR Code.
+- [ ] Trocar a lista provisória de [src/departamentos.php](src/departamentos.php) pela oficial. Os nomes atuais são genéricos.
+- [ ] Testar em celulares de verdade: leitura do QR Code e assinatura com o dedo (Android e iPhone).
+- [ ] Testar o telão no projetor e no som do local. Os sons foram disparados nos testes, mas a qualidade precisa ser ouvida.
+- [ ] Colocar o logo oficial. O atual é genérico, feito em CSS (`brand()` em `src/views.php`).
+- [ ] Confirmar com o responsável pela LGPD quem acessa e por quanto tempo guardar CPF e assinatura.
+- [ ] Confirmar se o CSV precisa ter CPF. Hoje sai só nome, departamento e horário.
+
+Na hospedagem, confira o bloqueio de login: ele usa `REMOTE_ADDR`, e atrás de um proxy todos podem parecer o mesmo endereço.
+
+## Comandos
+
+```powershell
+docker compose up -d                                   # ligar
+docker compose stop                                    # desligar, mantendo os dados
+docker compose exec web php bin/setup.php schema       # criar ou atualizar as tabelas
+docker compose exec web php -l src/arquivo.php         # conferir a sintaxe
+docker compose logs web --tail 50                      # ver erros
+```
+
+Site em http://127.0.0.1:8000/. Alterações em PHP, CSS e JS valem ao recarregar a página, sem reiniciar.
+
+**`docker compose down -v` apaga o banco.** Não use sem a pessoa pedir.
+
+Cada computador tem o próprio `.env`, banco e senha do painel. Nada disso vai para o Git. Para trocar uma senha esquecida, rode de novo o comando `admin` do README.
+
+## Onde fica cada coisa
+
+PHP 8.2+ sem framework, PostgreSQL, JavaScript e CSS puros. Não há etapa de build.
+
+| Arquivo | Conteúdo |
+|---|---|
+| `public/index.php` | Entrada única. O parâmetro da URL escolhe a página |
+| `src/bootstrap.php` | Configuração, banco, sessão e funções básicas |
+| `src/actions.php` | Login, criar, alterar e excluir evento |
+| `src/attendance.php` | Validar, gravar, filtrar e exportar presenças |
+| `src/draw.php` | Regras do sorteio e dados do telão |
+| `src/views.php` | Páginas públicas, login, cartaz e cabeçalho do HTML |
+| `src/stage-view.php` | HTML do telão |
+| `src/admin-view.php` | Painel: menu, novo evento, Dashboard e lista |
+| `src/admin-draw-view.php` | Aba Sorteio |
+| `src/departamentos.php` | Lista do botão "Adicionar todos" |
+| `public/assets/app.js` | Comum a todas as páginas |
+| `public/assets/attendance.js` | CPF e assinatura |
+| `public/assets/admin.js` | Modal, avisos, abas e atualização sem recarregar |
+| `public/assets/new-event.js` | Calendário e departamentos |
+| `public/assets/stage.js` | Roleta, suspense, som e confete |
+| `public/assets/app.css` | Todo o visual, dividido em seções comentadas |
+| `database/001_gazin_eventos.sql` | Tabelas. Pode ser executado de novo sem perder dados |
+
+`pageScripts()`, em `src/views.php`, define quais scripts cada página carrega.
+
+## Como funciona
+
+**Estados do evento:** `open` (recebendo presenças) → `closed` (lista encerrada, sorteio liberado) → `drawn` (finalizado). Dá para reabrir a lista só enquanto ninguém foi sorteado.
+
+**Sorteio:** o servidor escolhe o ganhador com `random_int` e grava antes de o telão mostrar. Cada sorteio é um `lote` em `gazin_eventos_resultados`, e o telão pede sempre o próximo lote que ainda não apresentou. Quem ganhou não participa dos seguintes. Resultado sem brinde é suplente. O sorteio não pode ser refeito: isso é proposital.
+
+**Telão:** consulta o servidor a cada 2 segundos. O navegador só libera som depois de um clique ("Ativar som") e pausa animações em abas escondidas; por isso o sorteio espera a aba aparecer. O painel mostra o ganhador antes do telão, então projete só o telão.
+
+**Painel sem recarregar:** `admin.js` envia o formulário, recebe a página completa e troca só as partes que mudaram. Ao criar uma parte que muda com as ações, inclua o seletor em `updateEvent()`.
+
+**Texto do checkbox:** é montado em `createEvent()` e fica salvo no evento e em cada presença. Mudar o código só vale para eventos novos.
+
+## Regras ao alterar
+
+- **Nada de `style="..."` nem `<script>` dentro do HTML:** a Content-Security-Policy de `index.php` bloqueia. Use os arquivos de `public/assets/`.
+- Mostre dados com `e()` no PHP e `textContent` (ou `element()`) no JavaScript. Nunca use `innerHTML` com o que as pessoas digitam.
+- Passe valores ao SQL sempre por `query($sql, [$valores])`.
+- Todo formulário do painel precisa de `csrfField()`. Ação perigosa precisa de `confirmation()`.
+- Mudança no banco: acrescente ao fim do SQL um comando que possa rodar duas vezes (`ADD COLUMN IF NOT EXISTS`) e avise que é preciso rodar `setup.php schema`.
+- A separação de departamentos existe em dois lugares e deve ser igual: `splitDepartments()` no PHP e `separator` em `new-event.js`.
+- Cores: use a paleta do Move Car (`@gazin/design-system`). Azul principal `#0B109F`, azul escuro `#070A5F`, azul claro `#D1D6FF`, fundo `#F4F4F7`.
+- Não coloque senhas, CPFs reais ou o conteúdo do `.env` no código, no Git ou neste arquivo. Teste com nomes e CPFs fictícios.
+- Não há testes automáticos no repositório. Depois de mudar, percorra criar evento → registrar presença → encerrar → sortear com o telão aberto, e confira também em largura de celular. Faça isso em um evento de teste e apague só ele.
+
+## Histórico
+
+### 30/12/2026
+
+O projeto já tinha formulário, assinatura, painel, sorteio de todos os brindes de uma vez e telão simples. Neste dia foram feitos:
+
+- **Ambiente:** `compose.yaml` com PHP e PostgreSQL, `.env.example` e instruções no README.
+- **Visual:** cores da Gazin, tela inicial, página do QR Code e formulário novos.
+- **Novo evento:** tela centralizada, calendário próprio, departamentos por vírgula, ponto, ponto e vírgula ou linha, "Adicionar todos" e "Remover todos".
+- **Painel:** abas Dashboard, Sorteio e Lista de presença; modal de confirmação; avisos temporários no canto; ações e filtros sem recarregar.
+- **Sorteio:** escolha do brinde e da quantidade, modos roleta e suspense, som, confete e nome grande. O banco ganhou as colunas `lote` e `modo`.
+- **Telão e cartaz:** QR Code maior, com opção de ampliar em tela cheia. Cartaz A4 só com o essencial.
+- **Texto do checkbox:** trocado para "Eu concordo que estou presente no evento...", como no pedido.
+- **Código:** separado em arquivos por assunto e comentado.
