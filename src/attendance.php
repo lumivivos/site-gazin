@@ -18,6 +18,15 @@ function departmentOptions(): array
     return array_values(array_unique([...require __DIR__ . '/departamentos.php', ...splitDepartments(implode("\n", $used))]));
 }
 
+const ATTENDANCE_PAGE = 18;
+
+/** Ordens da lista. A primeira é a padrão. */
+const ATTENDANCE_ORDERS = [
+    'recentes' => 'Registro: mais recentes',
+    'registro' => 'Registro: mais antigos',
+    'nome' => 'Ordem alfabética',
+];
+
 function attendanceFilters(array $source): array
 {
     $name = input($source, 'busca');
@@ -32,16 +41,35 @@ function attendanceFilters(array $source): array
     return $filters;
 }
 
+function attendanceOrder(array $source): string
+{
+    $order = input($source, 'ordem');
+    return isset(ATTENDANCE_ORDERS[$order]) ? $order : 'recentes';
+}
+
+/** ORDER BY da lista e do CSV. */
+function attendanceSort(string $order): string
+{
+    return 'ORDER BY ' . match ($order) {
+        'nome' => withoutAccents('p.nome') . ', p.id',
+        'registro' => 'p.id',
+        default => 'p.id DESC',
+    };
+}
+
+/** Trecho de SQL que ignora acentos e maiúsculas. $value é uma coluna ou "?", nunca um texto digitado. */
+function withoutAccents(string $value): string
+{
+    return "translate(lower($value), 'áàâãäéèêëíìîïóòôõöúùûüçñ', 'aaaaaeeeeiiiiooooouuuucn')";
+}
+
 /** Monta o WHERE da lista. A mesma seleção vale para a tela e para o CSV. */
 function attendanceSelection(int $eventId, array $filters): array
 {
     $conditions = ['p.evento_id = ?'];
     $parameters = [$eventId];
     if (isset($filters['busca'])) {
-        $accents = 'áàâãäéèêëíìîïóòôõöúùûüçñ';
-        $letters = 'aaaaaeeeeiiiiooooouuuucn';
-        $conditions[] = "strpos(translate(lower(p.nome), '$accents', '$letters'),
-                                translate(lower(?), '$accents', '$letters')) > 0";
+        $conditions[] = 'strpos(' . withoutAccents('p.nome') . ', ' . withoutAccents('?') . ') > 0';
         $parameters[] = $filters['busca'];
     }
     if (isset($filters['departamento'])) {
@@ -57,14 +85,15 @@ function csvText(string $value): string
     return preg_match('/\A(?:[\t\r\n]|[\p{Z}\x00-\x20]*[=+\-@＝＋－＠])/u', $value) ? "'" . $value : $value;
 }
 
-function exportAttendance(array $event, array $filters): void
+function exportAttendance(array $event, array $filters, string $order): void
 {
+    $sort = attendanceSort($order);
     [$where, $parameters] = attendanceSelection((int) $event['id'], $filters);
     $records = query(
         "SELECT p.nome, d.nome AS departamento, p.registrado_em
            FROM gazin_eventos_presencas p
            JOIN gazin_eventos_departamentos d ON d.id = p.departamento_id
-           $where ORDER BY p.id DESC",
+           $where $sort",
         $parameters
     );
     $output = fopen('php://output', 'w');

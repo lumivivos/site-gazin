@@ -135,7 +135,7 @@ try {
             messagePage('Evento indisponível', 'Selecione o evento novamente no painel.', 404);
             return;
         }
-        exportAttendance($event, attendanceFilters($_GET));
+        exportAttendance($event, attendanceFilters($_GET), attendanceOrder($_GET));
         return;
     }
 

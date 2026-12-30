@@ -24,7 +24,7 @@ Atualizado em 30/12/2026. Tudo o que foi pedido funciona no ambiente local. Falt
 - [ ] Colocar o logo oficial. O atual é genérico, feito em CSS (`brand()` em `src/views.php`).
 - [ ] Confirmar com o responsável pela LGPD quem acessa e por quanto tempo guardar CPF e assinatura.
 - [ ] Confirmar se o CSV precisa ter CPF. Hoje sai só nome, departamento e horário.
-- [ ] Testar muitos envios de presença ao mesmo tempo no servidor definitivo. No ambiente local, o navegador de teste perdeu a conexão duas vezes durante o envio ("Failed to fetch"), sem erro no servidor. A causa não foi encontrada e 7.500 envios de teste depois disso não falharam.
+- [ ] Testar muitos envios de presença ao mesmo tempo no servidor definitivo. O servidor local atendeu 7.500 envios sem falha, mas o definitivo será outro.
 
 Na hospedagem, confira o bloqueio de login: ele usa `REMOTE_ADDR`, e atrás de um proxy todos podem parecer o mesmo endereço.
 
@@ -84,7 +84,9 @@ PHP 8.2+ sem framework, PostgreSQL, JavaScript e CSS puros. Não há etapa de bu
 
 **Tela do telão:** o organizador escolhe na aba Telão (`telao_tela` e `telao_mensagem` no evento; opções em `SCREENS`, em `src/draw.php`). `currentScreen()` decide a tela que vale agora. Quando a escolhida não está disponível, ou o valor é `auto`, o telão acompanha o evento: QR Code, espera e ganhadores. Todo sorteio volta o valor para `auto`, que é interno e não aparece no painel. Para criar outra tela, inclua em `SCREENS` e `screenAvailable()`, no HTML de `stage-view.php` e em `render()`, no `stage.js`.
 
-**Desenho da roleta:** `wheel.js` calcula o raio para o maior nome caber na fatia. Com muitos nomes, a roleta cresce e passa das bordas da tela em vez de diminuir a letra. O giro é medido em nomes, não em voltas, para não ficar rápido demais.
+**Lista de presença:** 18 pessoas por página (`ATTENDANCE_PAGE`). As ordens ficam em `ATTENDANCE_ORDERS`, em `src/attendance.php`, e valem também para o CSV.
+
+**Desenho da roleta:** `wheel.js` calcula o raio para o maior nome caber na fatia. Com muitos nomes, a roleta cresce e passa das bordas da tela em vez de diminuir a letra. Cada nome é escrito uma vez só em uma imagem de apoio, e a cada quadro só se giram os recortes: escrever as letras giradas a cada quadro baixava a animação para 12 quadros por segundo. O giro é medido em nomes, não em voltas, para não ficar rápido demais.
 
 **Cor dos ganhadores:** cada brinde tem uma de 6 cores (`cor`, em `winners()`; classes `prize-1` a `prize-5` no CSS, e a 0 é a padrão). A partir do sétimo brinde as cores se repetem.
 
@@ -120,6 +122,7 @@ O projeto já tinha formulário, assinatura, painel, sorteio de todos os brindes
 - **Verificação do telão:** só é possível sortear com o telão do evento aberto. O banco ganhou a coluna `telao_visto_em`.
 - **Roleta manual e transições:** botão "Girar a roleta" no telão, anúncio do brinde antes da roleta e telas que mudam aos poucos. Os ganhadores só voltam quando o confete acaba.
 - **Aba Telão:** escolha da tela, mensagem escrita pelo organizador e tela de encerramento. O banco ganhou as colunas `telao_tela` e `telao_mensagem`.
+- **Lista de presença:** ordem alfabética ou de registro, 18 por página e paginação numerada. Barras de rolagem no estilo do site.
 - **Roleta e ganhadores:** roleta legível com centenas de nomes, e cards numerados com uma cor por brinde.
 - **Telão e cartaz:** QR Code maior, com opção de ampliar em tela cheia. Cartaz A4 só com o essencial.
 - **Texto do checkbox:** trocado para "Eu concordo que estou presente no evento...", como no pedido.

@@ -513,6 +513,8 @@ if (stage) {
         title.style.fontSize = '';
         if (stage.dataset.view === 'inicio') {
             fitText(title, Math.min(width * .16, height * .34), height * .46);
+        } else if (stage.dataset.view === 'espera') {
+            fitText(closed.querySelector('h2'), Math.min(width * .11, height * .24), height * .4);
         } else if (stage.dataset.view === 'mensagem') {
             fitText(message, Math.min(width * .11, height * .28), height * .6);
         } else if (stage.dataset.view === 'encerramento') {

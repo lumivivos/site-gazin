@@ -102,6 +102,10 @@ function limitUnits(select) {
 
 document.querySelectorAll('[data-draw-choice]').forEach(limitUnits);
 document.addEventListener('change', (event) => {
+    if (event.target.matches('[data-auto-submit]')) {
+        event.target.form.requestSubmit();
+        return;
+    }
     const select = event.target.form?.querySelector('[data-draw-choice]');
     if (select) {
         limitUnits(select);
