@@ -36,7 +36,7 @@ function newEventForm(array $draft, ?array $source, ?array $notice, bool $canCan
                 <label>Nome do evento<input name="nome" maxlength="140" placeholder="Ex.: SIPAT 2027" value="<?= e(input($draft, 'nome')) ?>" required></label>
                 <div class="field date-field" data-date>
                     <label for="data" data-date-label>Data do evento</label>
-                    <input id="data" type="date" name="data" value="<?= e(input($draft, 'data')) ?>" required>
+                    <input id="data" type="date" name="data" min="<?= e(today()) ?>" value="<?= e(input($draft, 'data')) ?>" required>
                     <div class="date-entry" data-date-entry hidden>
                         <input id="data-texto" type="text" inputmode="numeric" placeholder="dd/mm/aaaa" maxlength="10" autocomplete="off">
                         <button type="button" data-date-open aria-label="Abrir calendário" aria-expanded="false">

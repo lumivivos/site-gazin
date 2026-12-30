@@ -65,6 +65,9 @@ function createEvent(?int $sourceId = null): string
     if (!preg_match('/\A(\d{4})-(\d{2})-(\d{2})\z/', $date, $parts) || !checkdate((int) $parts[2], (int) $parts[3], (int) $parts[1])) {
         throw new DomainException('Informe uma data válida para o evento.');
     }
+    if ($date < today()) {
+        throw new DomainException('A data do evento não pode ser anterior a hoje.');
+    }
     if (!$departments || count($departments) > 100) {
         throw new DomainException('Informe de 1 a 100 departamentos.');
     }

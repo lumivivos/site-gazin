@@ -103,6 +103,8 @@ PHP 8.2+ sem framework, PostgreSQL, JavaScript e CSS puros. Não há etapa de bu
 
 **Atualização automática:** `checkEvent()`, em `admin.js`, consulta `?evento=...&situacao=1` a cada 2 segundos. Quando alguém registra presença, `attendanceVersion()` muda e o painel troca as partes marcadas com `data-live`. Ela espera se houver modal aberto ou ação em andamento, e não mexe nos campos de busca. Para uma parte nova acompanhar as presenças, ponha nela um `data-live` com nome único. O telão atualiza a contagem na própria consulta.
 
+**Data do evento:** não pode ser anterior a hoje, também ao duplicar. `createEvent()` recusa e o calendário (`new-event.js`) bloqueia os dias passados. "Hoje" vem de `today()`, no fuso configurado.
+
 **Texto do checkbox:** é montado em `createEvent()` e fica salvo no evento e em cada presença. Mudar o código só vale para eventos novos.
 
 ## Regras ao alterar
@@ -141,5 +143,6 @@ O projeto já tinha formulário, assinatura, painel, sorteio de todos os brindes
 - **Lista de presença:** ordem alfabética ou de registro, 18 por página e paginação numerada. Barras de rolagem no estilo do site.
 - **Roleta e ganhadores:** roleta legível com centenas de nomes, e cards numerados com uma cor por brinde.
 - **Telão e cartaz:** QR Code maior, com opção de ampliar em tela cheia. Cartaz A4 só com o essencial.
+- **Data do evento:** não é mais possível criar evento com data passada.
 - **Texto do checkbox:** trocado para "Eu concordo que estou presente no evento...", como no pedido.
 - **Código:** separado em arquivos por assunto e comentado. Uma revisão removeu sobras e repetições, separou as telas do telão (`stage.php`, `stage-draw.js`, `stage-effects.js`) e as do painel, e reorganizou o CSS, sem mudar o visual nem o funcionamento.

@@ -125,6 +125,12 @@ function formatDate(string $value, string $format = 'd/m · H:i'): string
     return (new DateTimeImmutable($value))->format($format);
 }
 
+/** Data de hoje (2027-01-18) no fuso configurado. O relógio do servidor pode estar em outro fuso. */
+function today(): string
+{
+    return (new DateTimeImmutable('now', new DateTimeZone(config()['timezone'] ?? 'America/Sao_Paulo')))->format('Y-m-d');
+}
+
 /** Diz se o site é aberto por HTTPS. Atrás de um proxy, quem informa é o base_url. */
 function secureRequest(): bool
 {

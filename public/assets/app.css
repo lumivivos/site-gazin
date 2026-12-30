@@ -401,11 +401,12 @@ body.visitor:not(.print-page)::after, .stage::after { right: -20rem; bottom: -8r
 .calendar-head strong::first-letter { text-transform: uppercase; }
 .calendar-head strong { display: block; }
 .calendar-arrow { display: grid; width: 2.4rem; height: 2.4rem; place-items: center; border: 0; border-radius: 50%; background: var(--pale); color: var(--blue); font-size: 1.5rem; line-height: 1; }
-.calendar-arrow:hover { background: var(--accent); }
+.calendar-arrow:hover:not(:disabled) { background: var(--accent); }
 .calendar-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: .15rem; justify-items: center; }
 .calendar-weekday { padding: .35rem 0; color: var(--muted); font-size: .78rem; font-weight: 700; }
 .calendar-day { width: 100%; max-width: 2.4rem; aspect-ratio: 1; border: 2px solid transparent; border-radius: 50%; padding: 0; background: transparent; color: var(--ink); font-size: .92rem; font-weight: 600; font-variant-numeric: tabular-nums; }
-.calendar-day:hover { background: var(--soft); }
+.calendar :disabled { opacity: .35; cursor: not-allowed; }
+.calendar-day:hover:not(:disabled) { background: var(--soft); }
 .calendar-day.today { border-color: #9ba8ff; color: var(--blue); }
 .calendar-day[aria-pressed="true"] { border-color: var(--blue); background: var(--blue); color: #fff; }
 .calendar-today { display: block; margin: .6rem auto 0; }

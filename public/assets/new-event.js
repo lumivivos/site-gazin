@@ -11,10 +11,14 @@ document.querySelectorAll('[data-date]').forEach((field) => {
     const calendar = field.querySelector('[data-date-calendar]');
     const monthName = new Intl.DateTimeFormat('pt-BR', { month: 'long', year: 'numeric' });
     const fullDate = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'full' });
+    // Primeiro dia permitido: hoje, informado pelo servidor. createEvent(), em src/actions.php, confere de novo.
+    const minimum = value.min;
     let focused = new Date();
 
     const two = (number) => String(number).padStart(2, '0');
     const iso = (date) => `${String(date.getFullYear()).padStart(4, '0')}-${two(date.getMonth() + 1)}-${two(date.getDate())}`;
+    const isPast = (date) => iso(date) < minimum;
+    const firstDay = () => makeDate(...minimum.split('-').map(Number));
     const sameDay = (one, other) => one !== null && iso(one) === iso(other);
 
     function makeDate(year, month, day) {
@@ -51,20 +55,26 @@ document.querySelectorAll('[data-date]').forEach((field) => {
         return control(label, 'calendar-arrow', name, () => {
             focused = addMonths(focused, amount);
             render();
-            calendar.querySelector(`[aria-label="${name}"]`).focus();
+            const arrow = calendar.querySelector(`[aria-label="${name}"]`);
+            (arrow.disabled ? calendar.querySelector('.calendar-day[tabindex="0"]') : arrow).focus();
         });
     }
 
     // Desenha o mês de focused. Com moveFocus, o teclado vai para o dia em destaque.
     function render(moveFocus = false) {
+        if (isPast(focused)) {
+            focused = firstDay();
+        }
         const head = element('div', 'calendar-head', '');
         const title = element('strong', '', monthName.format(focused));
         const grid = element('div', 'calendar-grid', '');
-        const today = new Date();
+        const today = firstDay();
         const chosen = selected();
         title.setAttribute('aria-live', 'polite');
+        const previous = monthArrow('‹', 'Mês anterior', -1);
+        previous.disabled = iso(focused).slice(0, 7) === minimum.slice(0, 7);
         head.append(
-            monthArrow('‹', 'Mês anterior', -1),
+            previous,
             title,
             monthArrow('›', 'Próximo mês', 1),
         );
@@ -81,6 +91,7 @@ document.querySelectorAll('[data-date]').forEach((field) => {
         for (let day = 1; day <= days; day++) {
             const date = new Date(focused.getFullYear(), focused.getMonth(), day);
             const button = control(String(day), 'calendar-day', fullDate.format(date), () => choose(date));
+            button.disabled = isPast(date);
             button.tabIndex = sameDay(date, focused) ? 0 : -1;
             button.setAttribute('aria-pressed', String(sameDay(chosen, date)));
             if (sameDay(date, today)) {
@@ -89,14 +100,14 @@ document.querySelectorAll('[data-date]').forEach((field) => {
             }
             grid.append(button);
         }
-        calendar.replaceChildren(head, grid, control('Hoje', 'text-button calendar-today', 'Escolher hoje', () => choose(new Date())));
+        calendar.replaceChildren(head, grid, control('Hoje', 'text-button calendar-today', 'Escolher hoje', () => choose(firstDay())));
         if (moveFocus) {
             calendar.querySelector('.calendar-day[tabindex="0"]').focus();
         }
     }
 
     function open(moveFocus) {
-        focused = selected() ?? new Date();
+        focused = selected() ?? firstDay();
         calendar.hidden = false;
         toggle.setAttribute('aria-expanded', 'true');
         render(moveFocus);
@@ -173,10 +184,14 @@ document.querySelectorAll('[data-date]').forEach((field) => {
         });
     }
     field.closest('form').querySelector('[type="submit"]').addEventListener('click', () => {
-        text.setCustomValidity(value.value ? '' : 'Informe uma data válida, como 18/01/2027.');
+        const date = selected();
+        text.setCustomValidity(!date ? 'Informe uma data válida, como 18/01/2027.'
+            : isPast(date) ? 'A data do evento não pode ser anterior a hoje.' : '');
     });
 
+    // Escondido, o campo original não consegue mostrar erros. Quem valida é o campo de texto.
     value.required = false;
+    value.removeAttribute('min');
     value.hidden = true;
     entry.hidden = false;
     field.querySelector('[data-date-label]').htmlFor = text.id;
