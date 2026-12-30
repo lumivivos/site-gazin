@@ -24,6 +24,11 @@ try {
             messagePage('Link indisponível', 'Abra o link do telão enviado pela organização.', 404);
             return;
         }
+        if (isset($_GET['sinal'])) {
+            markScreen((int) $event['id'], input($_GET, 'sinal') === 'aberto');
+            http_response_code(204);
+            return;
+        }
         if (input($_GET, 'estado') === '1') {
             $data = screenData($event, max(0, (int) input($_GET, 'lote')));
             header('Content-Type: application/json; charset=utf-8');
@@ -112,6 +117,14 @@ try {
             return;
         }
         posterPage($event);
+        return;
+    }
+
+    // Consultado pela aba Sorteio para liberar ou bloquear os botões.
+    if (isset($_GET['telao_aberto'])) {
+        $event = eventByCode(input($_GET, 'evento'));
+        header('Content-Type: application/json; charset=utf-8');
+        echo json_encode(['open' => $event !== null && screenIsOpen((int) $event['id'])], JSON_THROW_ON_ERROR);
         return;
     }
 

@@ -463,6 +463,8 @@ body.visitor:not(.print-page)::after, .stage::after { right: -20rem; bottom: -8r
 .draw-end form { margin-top: 1rem; }
 .draw-results { margin-top: 1.25rem; }
 .draw-results h3 { margin-bottom: .7rem; }
+.screen-status { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .6rem 1rem; border: 1px solid #f7b6b6; border-radius: 1rem; padding: .8rem 1.1rem; background: #fdeded; color: #941010; font-size: .92rem; font-weight: 700; }
+.screen-status.open { border-color: #bbe585; background: #e5ecdb; color: #375412; }
 .draw-one { display: grid; gap: 1rem; border: 1px solid #d1d6ff; border-radius: 1rem; padding: clamp(1rem, 2.5vw, 1.4rem); background: #f5f6fe; }
 .draw-one-fields { display: grid; grid-template-columns: minmax(0, 1fr) minmax(6rem, 8rem); gap: .8rem; }
 .draw-modes { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: .8rem; min-width: 0; margin: 0; border: 0; padding: 0; }

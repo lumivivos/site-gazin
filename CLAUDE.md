@@ -77,6 +77,8 @@ PHP 8.2+ sem framework, PostgreSQL, JavaScript e CSS puros. Não há etapa de bu
 
 **Telão:** consulta o servidor a cada 2 segundos. O navegador só libera som depois de um clique ("Ativar som") e pausa animações em abas escondidas; por isso o sorteio espera a aba aparecer. O painel mostra o ganhador antes do telão, então projete só o telão.
 
+**Telão obrigatório:** `stage.js` avisa o servidor a cada 5 segundos e ao fechar a página (`telao_visto_em` no evento). Sem aviso nos últimos 70 segundos, `updateEvent()` recusa sortear e o painel bloqueia os botões. Se o telão cair sem avisar (queda de rede ou energia), a liberação pode demorar esses 70 segundos para ser retirada. **Finalizar sorteio** não exige telão.
+
 **Painel sem recarregar:** `admin.js` envia o formulário, recebe a página completa e troca só as partes que mudaram. Ao criar uma parte que muda com as ações, inclua o seletor em `updateEvent()`.
 
 **Texto do checkbox:** é montado em `createEvent()` e fica salvo no evento e em cada presença. Mudar o código só vale para eventos novos.
@@ -104,6 +106,7 @@ O projeto já tinha formulário, assinatura, painel, sorteio de todos os brindes
 - **Novo evento:** tela centralizada, calendário próprio, departamentos por vírgula, ponto, ponto e vírgula ou linha, "Adicionar todos" e "Remover todos".
 - **Painel:** abas Dashboard, Sorteio e Lista de presença; modal de confirmação; avisos temporários no canto; ações e filtros sem recarregar.
 - **Sorteio:** escolha do brinde e da quantidade, modos roleta e suspense, som, confete e nome grande. O banco ganhou as colunas `lote` e `modo`.
+- **Verificação do telão:** só é possível sortear com o telão do evento aberto. O banco ganhou a coluna `telao_visto_em`.
 - **Telão e cartaz:** QR Code maior, com opção de ampliar em tela cheia. Cartaz A4 só com o essencial.
 - **Texto do checkbox:** trocado para "Eu concordo que estou presente no evento...", como no pedido.
 - **Código:** separado em arquivos por assunto e comentado.

@@ -17,10 +17,21 @@ function prizeForm(?array $prize = null): void
     <?php
 }
 
-function drawForm(string $screen, array $prizes): void
+/** Situação do telão. admin.js consulta o endereço em data-screen-check e atualiza os botões com data-needs-screen. */
+function screenStatus(array $event, string $screen, bool $open): void
 {
     ?>
-    <form method="post" class="draw-one" <?= confirmation('Sortear este brinde?', 'O sorteio começa no telão. Deixe o telão aberto e com o som ativado. Não é possível desfazer nem refazer.', 'Sim, sortear') ?>>
+    <div class="screen-status<?= $open ? ' open' : '' ?>" data-screen-check="<?= e(linkTo(['evento' => $event['codigo'], 'telao_aberto' => '1'])) ?>">
+        <p role="status" data-screen-text><?= $open ? 'Telão aberto. Pode sortear.' : 'Abra o telão para liberar o sorteio.' ?></p>
+        <a class="button primary compact" href="<?= e($screen) ?>" target="_blank" rel="noopener" data-screen-link <?= $open ? 'hidden' : '' ?>>Abrir telão <span aria-hidden="true">↗</span></a>
+    </div>
+    <?php
+}
+
+function drawForm(array $prizes, bool $screenOpen): void
+{
+    ?>
+    <form method="post" class="draw-one" <?= confirmation('Sortear este brinde?', 'O sorteio começa no telão. Confira se o som está ativado nele. Não é possível desfazer nem refazer.', 'Sim, sortear') ?>>
         <?php csrfField(); ?>
         <h3>Sortear um brinde</h3>
         <div class="draw-one-fields">
@@ -39,14 +50,14 @@ function drawForm(string $screen, array $prizes): void
             <label><input type="radio" name="modo" value="roleta" checked><span><strong>Roleta</strong>Gira com os nomes dos presentes. Até 10 por vez.</span></label>
             <label><input type="radio" name="modo" value="suspense"><span><strong>Suspense</strong>Contagem regressiva e revelação, sem roleta.</span></label>
         </fieldset>
-        <button class="button primary wide" name="acao" value="sortear_brinde" type="submit">Sortear brinde</button>
-        <p class="help">Antes, <a href="<?= e($screen) ?>" target="_blank" rel="noopener">abra o telão</a> e clique em “Ativar som” nele.</p>
+        <button class="button primary wide" name="acao" value="sortear_brinde" type="submit" data-needs-screen <?= $screenOpen ? '' : 'disabled' ?>>Sortear brinde</button>
+        <p class="help">No telão, clique em “Ativar som” antes de começar.</p>
     </form>
     <?php
 }
 
 /** Sorteia tudo o que resta ou finaliza, com um único campo de suplentes. */
-function drawEnding(int $drawn, int $left, int $available): void
+function drawEnding(int $drawn, int $left, int $available, bool $screenOpen): void
 {
     $canDrawAll = $left > 0 && $left <= $available;
     if (!$canDrawAll && $drawn === 0) {
@@ -64,7 +75,7 @@ function drawEnding(int $drawn, int $left, int $available): void
                 </label>
             <?php endif; ?>
             <?php if ($canDrawAll): ?>
-                <button class="button secondary" name="acao" value="sortear" type="submit" <?= confirmation(
+                <button class="button secondary" name="acao" value="sortear" type="submit" data-needs-screen <?= $screenOpen ? '' : 'disabled' ?> <?= confirmation(
                     'Sortear todos de uma vez?',
                     'Os ganhadores aparecem juntos no telão e o sorteio é finalizado. Não é possível desfazer nem refazer.',
                     'Sim, sortear todos'
@@ -125,6 +136,7 @@ function adminDraw(array $event, array $prizes, int $people, bool $visible): voi
     $drawn = count($winners);
     $left = (int) array_sum(array_column($prizes, 'quantidade')) - $drawn;
     $available = $people - $drawn;
+    $screenOpen = screenIsOpen((int) $event['id']);
     ?>
     <section class="panel" id="sorteio" data-tab="sorteio" <?= $visible ? '' : 'hidden' ?>>
         <div class="panel-heading"><h2>Sorteio</h2><p>Uma chance por participante. Cada pessoa pode ganhar um brinde.</p></div>
@@ -138,7 +150,8 @@ function adminDraw(array $event, array $prizes, int $people, bool $visible): voi
                             <?php closeAttendanceButton(); ?>
                         </div>
                     <?php elseif ($left > 0 && $available > 0): ?>
-                        <?php drawForm($screen, $prizes); ?>
+                        <?php screenStatus($event, $screen, $screenOpen); ?>
+                        <?php drawForm($prizes, $screenOpen); ?>
                         <?php if ($left > $available): ?><p class="help">Restam <?= e($left) ?> brindes para <?= e($available) ?> participantes sem prêmio.</p><?php endif; ?>
                     <?php else: ?>
                         <div class="draw-wait">
@@ -154,7 +167,7 @@ function adminDraw(array $event, array $prizes, int $people, bool $visible): voi
                             <?php endif; ?>
                         </div>
                     <?php endif; ?>
-                    <?php if ($state === 'closed') { drawEnding($drawn, $left, $available); } ?>
+                    <?php if ($state === 'closed') { drawEnding($drawn, $left, $available, $screenOpen); } ?>
                 </div>
                 <?php prizeList($prizes); ?>
             </div>

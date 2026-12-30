@@ -131,6 +131,9 @@ function updateEvent(array $event, string $action): string
                 if ($state !== 'closed') {
                     throw new DomainException('Encerre a lista de presença antes de sortear.');
                 }
+                if ($action !== 'finalizar' && !screenIsOpen($id)) {
+                    throw new DomainException('Abra o telão deste evento antes de sortear.');
+                }
                 if ($action === 'sortear_brinde') {
                     return drawPrize($id);
                 }

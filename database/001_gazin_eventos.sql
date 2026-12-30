@@ -82,4 +82,7 @@ ALTER TABLE gazin_eventos_resultados ALTER COLUMN brinde_id DROP NOT NULL;
 ALTER TABLE gazin_eventos_resultados ADD COLUMN IF NOT EXISTS lote integer NOT NULL DEFAULT 1;
 ALTER TABLE gazin_eventos_resultados ADD COLUMN IF NOT EXISTS modo varchar(10) NOT NULL DEFAULT 'suspense';
 
+-- Último sinal do telão. O sorteio só é liberado com o telão aberto.
+ALTER TABLE gazin_eventos_eventos ADD COLUMN IF NOT EXISTS telao_visto_em timestamptz;
+
 COMMIT;

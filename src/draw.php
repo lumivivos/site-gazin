@@ -187,3 +187,24 @@ function drawForScreen(int $eventId, int $draw, string $mode): array
         ),
     ];
 }
+
+/**
+ * Registra que o telão está aberto ou acabou de fechar.
+ * stage.js avisa a cada 5 segundos e também ao fechar a página.
+ */
+function markScreen(int $eventId, bool $open): void
+{
+    query(
+        'UPDATE gazin_eventos_eventos SET telao_visto_em = ' . ($open ? 'CURRENT_TIMESTAMP' : 'NULL') . ' WHERE id = ?',
+        [$eventId]
+    );
+}
+
+/** A folga de 70 segundos existe porque o navegador atrasa abas escondidas para até um aviso por minuto. */
+function screenIsOpen(int $eventId): bool
+{
+    return (bool) query(
+        "SELECT 1 FROM gazin_eventos_eventos WHERE id = ? AND telao_visto_em > CURRENT_TIMESTAMP - INTERVAL '70 seconds'",
+        [$eventId]
+    )->fetchColumn();
+}

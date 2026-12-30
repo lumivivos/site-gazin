@@ -172,6 +172,7 @@ document.addEventListener('click', (event) => {
         event.preventDefault();
         window.history.pushState(null, '', link.href);
         showTab(link.dataset.tabLink);
+        checkScreen();
         window.scrollTo(0, 0);
     }
 });
@@ -180,6 +181,31 @@ window.addEventListener('popstate', () => {
         showTab(new URLSearchParams(window.location.search).get('aba') ?? 'painel');
     }
 });
+
+// O sorteio só é liberado com o telão aberto. O servidor confere de novo ao sortear.
+async function checkScreen() {
+    const box = document.querySelector('[data-screen-check]');
+    if (!box || document.querySelector('#sorteio').hidden || document.hidden) {
+        return;
+    }
+    try {
+        const response = await fetch(box.dataset.screenCheck, { cache: 'no-store', signal: AbortSignal.timeout(5000) });
+        const { open } = await response.json();
+        if (!box.isConnected || box.classList.contains('open') === open) {
+            return;
+        }
+        box.classList.toggle('open', open);
+        box.querySelector('[data-screen-text]').textContent = open
+            ? 'Telão aberto. Pode sortear.'
+            : 'Abra o telão para liberar o sorteio.';
+        box.querySelector('[data-screen-link]').hidden = open;
+        document.querySelectorAll('[data-needs-screen]').forEach((button) => { button.disabled = !open; });
+    } catch {
+        // Sem resposta agora: mantém a situação e tenta na próxima consulta.
+    }
+}
+window.setInterval(checkScreen, 2000);
+document.addEventListener('visibilitychange', checkScreen);
 
 // Filtros, páginas e fichas da lista de presença, também sem recarregar.
 let listRequest;

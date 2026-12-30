@@ -515,6 +515,18 @@ if (stage) {
         window.setTimeout(updateStage, delay);
     }
 
+    // Avisa ao painel que este telão está aberto. Fica separado da consulta acima, que para durante a roleta.
+    const signal = (state) => stage.dataset.stage.replace('estado=1', `sinal=${state}`);
+    const reportOpen = () => { fetch(signal('aberto'), { cache: 'no-store' }).catch(() => {}); };
+    reportOpen();
+    window.setInterval(reportOpen, 5000);
+    window.addEventListener('pageshow', (event) => {
+        if (event.persisted) {
+            reportOpen();
+        }
+    });
+    window.addEventListener('pagehide', () => navigator.sendBeacon(signal('fechado')));
+
     enableResultControls();
     if (stage.dataset.state !== 'drawn') {
         window.setTimeout(updateStage, 1000);
