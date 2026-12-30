@@ -54,7 +54,7 @@ function screenPage(array $event, array $data, int $seen): void
         <div class="stage-end" data-stage-end <?= $screen === 'encerramento' ? '' : 'hidden' ?>>
             <h2>Obrigado pela participação!</h2><p>Até o próximo evento.</p>
         </div>
-        <p class="stage-count" data-stage-count-wrap <?= in_array($screen, ['qr', 'espera', 'inicio'], true) ? '' : 'hidden' ?>><strong data-stage-count><?= e($data['count']) ?></strong> presenças registradas</p>
+        <p class="stage-count" data-stage-count-wrap <?= in_array($screen, ['qr', 'espera', 'inicio'], true) ? '' : 'hidden' ?>><strong data-stage-count><?= e($data['count']) ?></strong> <span data-stage-count-label><?= $data['count'] === 1 ? 'presença registrada' : 'presenças registradas' ?></span></p>
         <ul class="winners-grid" data-stage-winners aria-label="Ganhadores" <?= $showWinners ? '' : 'hidden' ?>><?php winnerCards($data['winners']); ?></ul>
         <p class="stage-poll-error" data-stage-error hidden>Reconectando ao painel…</p>
         <section class="qr-full" data-qr-full role="dialog" aria-modal="true" aria-label="QR Code da lista de presença" hidden>

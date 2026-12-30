@@ -94,6 +94,8 @@ PHP 8.2+ sem framework, PostgreSQL, JavaScript e CSS puros. Não há etapa de bu
 
 **Painel sem recarregar:** `admin.js` envia o formulário, recebe a página completa e troca só as partes que mudaram. Ao criar uma parte que muda com as ações, inclua o seletor em `updateEvent()`.
 
+**Atualização automática:** `checkEvent()`, em `admin.js`, consulta `?evento=...&situacao=1` a cada 2 segundos. Quando alguém registra presença, `attendanceVersion()` muda e o painel troca as partes marcadas com `data-live`. Ela espera se houver modal aberto ou ação em andamento, e não mexe nos campos de busca. Para uma parte nova acompanhar as presenças, ponha nela um `data-live` com nome único. O telão atualiza a contagem na própria consulta.
+
 **Texto do checkbox:** é montado em `createEvent()` e fica salvo no evento e em cada presença. Mudar o código só vale para eventos novos.
 
 ## Regras ao alterar
@@ -122,6 +124,7 @@ O projeto já tinha formulário, assinatura, painel, sorteio de todos os brindes
 - **Verificação do telão:** só é possível sortear com o telão do evento aberto. O banco ganhou a coluna `telao_visto_em`.
 - **Roleta manual e transições:** botão "Girar a roleta" no telão, anúncio do brinde antes da roleta e telas que mudam aos poucos. Os ganhadores só voltam quando o confete acaba.
 - **Aba Telão:** escolha da tela, mensagem escrita pelo organizador e tela de encerramento. O banco ganhou as colunas `telao_tela` e `telao_mensagem`.
+- **Atualização automática:** presenças novas aparecem sozinhas no Dashboard, na lista e no telão.
 - **Lista de presença:** ordem alfabética ou de registro, 18 por página e paginação numerada. Barras de rolagem no estilo do site.
 - **Roleta e ganhadores:** roleta legível com centenas de nomes, e cards numerados com uma cor por brinde.
 - **Telão e cartaz:** QR Code maior, com opção de ampliar em tela cheia. Cartaz A4 só com o essencial.

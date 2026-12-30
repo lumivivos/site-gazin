@@ -112,6 +112,9 @@ document.addEventListener('change', (event) => {
     }
 });
 
+// Ações em andamento. Enquanto houver uma, a atualização automática espera.
+let runningActions = 0;
+
 // Envia a ação do evento e troca só as partes afetadas, sem recarregar a página.
 async function updateEvent(form, data) {
     const section = document.querySelector('#sorteio');
@@ -120,6 +123,7 @@ async function updateEvent(form, data) {
     const button = form.querySelector('button');
     let message;
     button.disabled = true;
+    runningActions++;
     try {
         const page = await fetchPage(form.action, { method: 'POST', body: data, signal: AbortSignal.timeout(15000) });
         if (!page.querySelector('#sorteio')) {
@@ -154,6 +158,8 @@ async function updateEvent(form, data) {
     } catch {
         button.disabled = false;
         message = element('p', 'notice error', 'Não foi possível confirmar a alteração. Atualize a página antes de tentar de novo.');
+    } finally {
+        runningActions--;
     }
     if (message) {
         showToast(message);
@@ -186,7 +192,7 @@ document.addEventListener('click', (event) => {
         event.preventDefault();
         window.history.pushState(null, '', link.href);
         showTab(link.dataset.tabLink);
-        checkScreen();
+        checkEvent();
         window.scrollTo(0, 0);
     }
 });
@@ -197,32 +203,80 @@ window.addEventListener('popstate', () => {
 });
 
 // O sorteio só é liberado com o telão aberto. O servidor confere de novo ao sortear.
-async function checkScreen() {
-    const boxes = [...document.querySelectorAll('[data-screen-check]')];
-    const box = boxes.find((item) => item.offsetParent);
-    if (!box || document.hidden) {
-        return;
-    }
-    try {
-        const response = await fetch(box.dataset.screenCheck, { cache: 'no-store', signal: AbortSignal.timeout(5000) });
-        const { open } = await response.json();
-        if (!box.isConnected || box.classList.contains('open') === open) {
-            return;
-        }
-        for (const item of boxes) {
-            item.classList.toggle('open', open);
-            item.querySelector('[data-screen-text]').textContent = open
+function showScreenStatus(open) {
+    for (const box of document.querySelectorAll('[data-screen-status]')) {
+        if (box.classList.contains('open') !== open) {
+            box.classList.toggle('open', open);
+            box.querySelector('[data-screen-text]').textContent = open
                 ? 'Telão aberto'
                 : 'Telão fechado. Abra o telão para usar.';
-            item.querySelector('[data-screen-link]').hidden = open;
+            box.querySelector('[data-screen-link]').hidden = open;
         }
-        document.querySelectorAll('[data-needs-screen]').forEach((button) => { button.disabled = !open; });
+    }
+    document.querySelectorAll('[data-needs-screen]').forEach((button) => { button.disabled = !open; });
+}
+
+// Troca uma parte da página mantendo a rolagem e o foco do teclado.
+function replaceLive(current, fresh) {
+    const controls = (node) => [...node.querySelectorAll('a, button')];
+    const focused = controls(current).indexOf(document.activeElement);
+    const { scrollTop } = current;
+    const numbers = [...current.querySelectorAll('.metric strong')].map((node) => node.textContent);
+    current.replaceWith(fresh);
+    fresh.scrollTop = scrollTop;
+    controls(fresh)[focused]?.focus({ preventScroll: true });
+    fresh.querySelectorAll('.metric strong').forEach((node, index) => {
+        if (node.textContent !== numbers[index]) {
+            popNumber(node);
+        }
+    });
+}
+
+const isBusy = () => runningActions > 0 || document.querySelector('dialog[open], #presencas[aria-busy]') !== null;
+
+// Busca a página atual e troca só as partes com data-live que mudaram. Devolve false para tentar de novo depois.
+async function refreshAttendance() {
+    const address = window.location.href;
+    const url = new URL(address);
+    url.searchParams.set('atualizar', '1');
+    const page = await fetchPage(url, { cache: 'no-store', signal: AbortSignal.timeout(8000) });
+    // Se a pessoa agiu enquanto a página era buscada, o que chegou já está velho.
+    if (isBusy() || window.location.href !== address) {
+        return false;
+    }
+    for (const current of document.querySelectorAll('[data-live]')) {
+        const fresh = page.querySelector(`[data-live="${current.dataset.live}"]`);
+        if (fresh && !fresh.isEqualNode(current)) {
+            replaceLive(current, fresh);
+        }
+    }
+    return true;
+}
+
+let checking = false;
+async function checkEvent() {
+    const tabs = document.querySelector('[data-event-check]');
+    if (!tabs || document.hidden || checking || isBusy()) {
+        return;
+    }
+    checking = true;
+    try {
+        const response = await fetch(tabs.dataset.eventCheck, { cache: 'no-store', signal: AbortSignal.timeout(5000) });
+        const { open, attendance } = await response.json();
+        if (!isBusy()) {
+            showScreenStatus(open);
+            if (attendance !== tabs.dataset.attendance && await refreshAttendance()) {
+                tabs.dataset.attendance = attendance;
+            }
+        }
     } catch {
         // Sem resposta agora: mantém a situação e tenta na próxima consulta.
+    } finally {
+        checking = false;
     }
 }
-window.setInterval(checkScreen, 2000);
-document.addEventListener('visibilitychange', checkScreen);
+window.setInterval(checkEvent, 2000);
+document.addEventListener('visibilitychange', checkEvent);
 
 // Filtros, páginas e fichas da lista de presença, também sem recarregar.
 let listRequest;

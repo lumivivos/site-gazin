@@ -121,11 +121,14 @@ try {
         return;
     }
 
-    // Consultado pelas abas Sorteio e Telão para liberar ou bloquear os botões.
-    if (isset($_GET['telao_aberto'])) {
+    // Consultado pelo painel a cada 2 segundos: libera os botões do sorteio e avisa quando há presença nova.
+    if (isset($_GET['situacao'])) {
         $event = eventByCode(input($_GET, 'evento'));
         header('Content-Type: application/json; charset=utf-8');
-        echo json_encode(['open' => $event !== null && screenIsOpen((int) $event['id'])], JSON_THROW_ON_ERROR);
+        echo json_encode([
+            'open' => $event !== null && screenIsOpen((int) $event['id']),
+            'attendance' => $event ? attendanceVersion((int) $event['id']) : '',
+        ], JSON_THROW_ON_ERROR);
         return;
     }
 
@@ -187,7 +190,9 @@ try {
         }
         redirectTo($target);
     }
-    adminPage($events, $event, $creating, takeNotice(), [], $source);
+    // A atualização automática não consome o aviso, que pertence à ação feita pela pessoa.
+    $notice = isset($_GET['atualizar']) ? null : takeNotice();
+    adminPage($events, $event, $creating, $notice, [], $source);
 } catch (Throwable $error) {
     ob_clean();
     error_log('Gazin Eventos: ' . get_class($error) . ' (' . $error->getCode() . ') em '

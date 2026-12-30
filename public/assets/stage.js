@@ -539,7 +539,11 @@ if (stage) {
         if (view !== 'qr') {
             closeBigCode();
         }
-        count.textContent = data.count;
+        if (count.textContent !== String(data.count)) {
+            count.textContent = data.count;
+            stage.querySelector('[data-stage-count-label]').textContent = data.count === 1 ? 'presença registrada' : 'presenças registradas';
+            popNumber(count);
+        }
         label.textContent = data.state === 'drawn' ? 'Resultado do sorteio' : 'Sorteio em andamento';
         const names = data.names.join('\n');
         if (view === 'roleta' && names !== idleNames) {

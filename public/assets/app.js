@@ -10,6 +10,11 @@ function element(tag, className, text) {
     return node;
 }
 
+// Destaca um número que acabou de mudar.
+function popNumber(node) {
+    node.animate([{ transform: 'scale(1.3)' }, { transform: 'none' }], { duration: 500, easing: 'ease-out' });
+}
+
 document.querySelectorAll('[data-qr]').forEach((canvas) => {
     const code = qrcode(0, 'M');
     code.addData(canvas.dataset.qr);

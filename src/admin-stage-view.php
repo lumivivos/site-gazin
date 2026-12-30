@@ -3,12 +3,12 @@ declare(strict_types=1);
 
 // Aba Telão do painel: situação do telão, escolha da tela e mensagem do organizador.
 
-/** Situação do telão. admin.js consulta o endereço em data-screen-check e atualiza os botões com data-needs-screen. */
+/** Situação do telão. checkEvent(), em admin.js, atualiza esta caixa e os botões com data-needs-screen. */
 function screenStatus(array $event): void
 {
     $open = screenIsOpen((int) $event['id']);
     ?>
-    <div class="screen-status<?= $open ? ' open' : '' ?>" data-screen-check="<?= e(linkTo(['evento' => $event['codigo'], 'telao_aberto' => '1'])) ?>">
+    <div class="screen-status<?= $open ? ' open' : '' ?>" data-screen-status>
         <p role="status" data-screen-text><?= $open ? 'Telão aberto' : 'Telão fechado. Abra o telão para usar.' ?></p>
         <a class="button primary compact" href="<?= e(linkTo(['telao' => $event['codigo_telao']])) ?>" target="_blank" rel="noopener" data-screen-link <?= $open ? 'hidden' : '' ?>>Abrir telão <span aria-hidden="true">↗</span></a>
     </div>

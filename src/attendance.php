@@ -18,6 +18,15 @@ function departmentOptions(): array
     return array_values(array_unique([...require __DIR__ . '/departamentos.php', ...splitDepartments(implode("\n", $used))]));
 }
 
+/** Muda sempre que alguém registra presença. O painel usa para saber quando se atualizar. */
+function attendanceVersion(int $eventId): string
+{
+    return implode('-', query(
+        'SELECT count(*), COALESCE(max(id), 0) FROM gazin_eventos_presencas WHERE evento_id = ?',
+        [$eventId]
+    )->fetch(PDO::FETCH_NUM));
+}
+
 const ATTENDANCE_PAGE = 18;
 
 /** Ordens da lista. A primeira é a padrão. */
