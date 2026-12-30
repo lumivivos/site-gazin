@@ -1,6 +1,9 @@
 <?php
 declare(strict_types=1);
 
+// Base usada por todas as páginas: configuração, banco, sessão e funções pequenas.
+
+/** Lê config.local.json. As variáveis GAZIN_* (vindas do .env no Docker) têm prioridade. */
 function config(): array
 {
     static $config;
@@ -76,6 +79,7 @@ function transaction(callable $work): mixed
     }
 }
 
+/** Escapa texto para HTML. Use em tudo o que for mostrado na tela. */
 function e(string|int|null $value): string
 {
     return htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
@@ -110,6 +114,7 @@ function linkTo(array $parameters = []): string
     return './' . ($parameters ? '?' . http_build_query($parameters, '', '&', PHP_QUERY_RFC3986) : '');
 }
 
+/** Link completo usado no QR Code. Sem base_url, usa o endereço pelo qual a página foi aberta. */
 function publicLink(array $parameters): string
 {
     $base = rtrim((string) (config()['base_url'] ?? ''), '/');
@@ -151,6 +156,7 @@ function validCsrf(): bool
     return hash_equals(csrf(), input($_POST, 'csrf'));
 }
 
+/** Guarda um aviso para a próxima página. No painel ele vira um aviso temporário (showToast em admin.js). */
 function notice(string $message, bool $error = false): void
 {
     $_SESSION['notice'] = ['text' => $message, 'error' => $error];
@@ -163,6 +169,7 @@ function takeNotice(): ?array
     return $notice;
 }
 
+/** Estado do evento: open, closed ou drawn. Veja updateEvent(). */
 function eventState(array $event): string
 {
     if ($event['sorteado_em'] !== null) {
@@ -180,6 +187,7 @@ function eventByCode(string $code, bool $screen = false): ?array
     return query("SELECT * FROM gazin_eventos_eventos WHERE $column = ?", [$code])->fetch() ?: null;
 }
 
+/** Trava a linha do evento até o fim da transação. */
 function lockEvent(int $id): array
 {
     return query('SELECT * FROM gazin_eventos_eventos WHERE id = ? FOR UPDATE', [$id])->fetch()
@@ -189,17 +197,4 @@ function lockEvent(int $id): array
 function attendanceCount(int $id): int
 {
     return (int) query('SELECT count(*) FROM gazin_eventos_presencas WHERE evento_id = ?', [$id])->fetchColumn();
-}
-
-function winners(int $id): array
-{
-    return query(
-        'SELECT p.nome AS pessoa, b.nome AS brinde
-           FROM gazin_eventos_resultados r
-           JOIN gazin_eventos_presencas p ON p.evento_id = r.evento_id AND p.id = r.presenca_id
-           JOIN gazin_eventos_brindes b ON b.evento_id = r.evento_id AND b.id = r.brinde_id
-          WHERE r.evento_id = ?
-          ORDER BY r.ordem',
-        [$id]
-    )->fetchAll();
 }

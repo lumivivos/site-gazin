@@ -78,4 +78,8 @@ CREATE TABLE IF NOT EXISTS gazin_eventos_resultados (
 -- Um resultado sem brinde representa um suplente. A alteração também atualiza instalações existentes.
 ALTER TABLE gazin_eventos_resultados ALTER COLUMN brinde_id DROP NOT NULL;
 
+-- Cada sorteio de brinde é um lote, com o modo de apresentação usado no telão.
+ALTER TABLE gazin_eventos_resultados ADD COLUMN IF NOT EXISTS lote integer NOT NULL DEFAULT 1;
+ALTER TABLE gazin_eventos_resultados ADD COLUMN IF NOT EXISTS modo varchar(10) NOT NULL DEFAULT 'suspense';
+
 COMMIT;

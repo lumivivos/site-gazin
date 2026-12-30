@@ -1,6 +1,9 @@
 <?php
 declare(strict_types=1);
 
+// Login e ações do organizador sobre os eventos.
+
+/** Confere a senha. Após 8 erros do mesmo endereço, bloqueia por 15 minutos. */
 function login(): void
 {
     if (!validCsrf()) {
@@ -38,15 +41,22 @@ function login(): void
     notice('Usuário ou senha incorretos.', true);
 }
 
+/** Separa por linha, vírgula, ponto e vírgula ou ponto. O ponto de siglas como "T.I." é mantido. */
+function splitDepartments(string $text): array
+{
+    $names = preg_split('/[\r\n,;]|(?<!(?<!\p{L})\p{L})\./u', $text) ?: [];
+    return array_values(array_unique(array_filter(
+        array_map('trim', $names),
+        static fn(string $name): bool => $name !== ''
+    )));
+}
+
+/** Cria um evento. Com $sourceId, copia também os brindes do evento original. */
 function createEvent(?int $sourceId = null): string
 {
     $name = input($_POST, 'nome');
     $date = input($_POST, 'data');
-    $departmentText = input($_POST, 'departamentos');
-    $departments = array_values(array_unique(array_filter(
-        array_map('trim', preg_split('/\R/u', $departmentText) ?: []),
-        static fn(string $name): bool => $name !== ''
-    )));
+    $departments = splitDepartments(input($_POST, 'departamentos'));
 
     if (!textLength($name, 1, 140)) {
         throw new DomainException('Informe um nome de evento de até 140 caracteres.');
@@ -55,7 +65,7 @@ function createEvent(?int $sourceId = null): string
         throw new DomainException('Informe uma data válida para o evento.');
     }
     if (!$departments || count($departments) > 100) {
-        throw new DomainException('Informe de 1 a 100 departamentos, um por linha.');
+        throw new DomainException('Informe de 1 a 100 departamentos.');
     }
     foreach ($departments as $department) {
         if (!textLength($department, 1, 100)) {
@@ -69,7 +79,7 @@ function createEvent(?int $sourceId = null): string
         }
         $code = bin2hex(random_bytes(16));
         $screenCode = bin2hex(random_bytes(16));
-        $consent = 'Declaro que estou presente no evento ' . $name . ', em ' . dateLabel($date) . '.';
+        $consent = 'Eu concordo que estou presente no evento ' . $name . ', em ' . dateLabel($date) . '.';
         $id = query(
             'INSERT INTO gazin_eventos_eventos (nome, data_evento, codigo, codigo_telao, texto_presenca) VALUES (?, ?, ?, ?, ?) RETURNING id',
             [$name, $date, $code, $screenCode, $consent]
@@ -89,137 +99,18 @@ function createEvent(?int $sourceId = null): string
     });
 }
 
-function validCpf(string $cpf): bool
-{
-    if (!preg_match('/\A[0-9]{11}\z/', $cpf) || count(array_unique(str_split($cpf))) === 1) {
-        return false;
-    }
-    for ($length = 9; $length <= 10; $length++) {
-        $sum = 0;
-        for ($index = 0; $index < $length; $index++) {
-            $sum += (int) $cpf[$index] * ($length + 1 - $index);
-        }
-        if (((10 * $sum) % 11) % 10 !== (int) $cpf[$length]) {
-            return false;
-        }
-    }
-    return true;
-}
-
-function signatureJson(string $value): ?string
-{
-    if (strlen($value) > 40000) {
-        return null;
-    }
-    $strokes = json_decode($value, true, 8);
-    if (!is_array($strokes) || !array_is_list($strokes) || count($strokes) > 100) {
-        return null;
-    }
-    $points = 0;
-    $movement = false;
-    foreach ($strokes as $stroke) {
-        if (!is_array($stroke) || !array_is_list($stroke) || !$stroke) {
-            return null;
-        }
-        foreach ($stroke as $point) {
-            $points++;
-            if ($points > 3000 || !is_array($point) || !array_is_list($point) || count($point) !== 2) {
-                return null;
-            }
-            foreach ($point as $position) {
-                if (!is_int($position) || $position < 0 || $position > 1000) {
-                    return null;
-                }
-            }
-            $movement = $movement || $point !== $stroke[0];
-        }
-    }
-    return $movement ? json_encode($strokes, JSON_THROW_ON_ERROR) : null;
-}
-
-function registerAttendance(array $event): void
-{
-    if (!validCsrf()) {
-        throw new DomainException('A sessão expirou. Atualize a página e envie o formulário novamente.');
-    }
-    $name = input($_POST, 'nome');
-    $cpf = preg_replace('/[.\-\s]/', '', input($_POST, 'cpf'));
-    $department = filter_var(input($_POST, 'departamento'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
-    $signature = signatureJson(input($_POST, 'assinatura'));
-    if (!textLength($name, 2, 140)) {
-        throw new DomainException('Informe o seu nome completo.');
-    }
-    if (!validCpf($cpf)) {
-        throw new DomainException('Confira o CPF e tente novamente.');
-    }
-    if (!$department || !query('SELECT 1 FROM gazin_eventos_departamentos WHERE evento_id = ? AND id = ?', [$event['id'], $department])->fetchColumn()) {
-        throw new DomainException('Selecione um departamento da lista.');
-    }
-    if ($signature === null) {
-        throw new DomainException('Faça sua assinatura no campo indicado.');
-    }
-    if (input($_POST, 'confirmacao') !== 'sim') {
-        throw new DomainException('Marque a caixa para confirmar que você está presente.');
-    }
-
-    transaction(static function () use ($event, $department, $name, $cpf, $signature): void {
-        $id = (int) $event['id'];
-        $current = lockEvent($id);
-        if (eventState($current) !== 'open') {
-            throw new DomainException('A lista de presença deste evento foi encerrada.');
-        }
-        query(
-            'INSERT INTO gazin_eventos_presencas (evento_id, departamento_id, nome, cpf, assinatura, texto_confirmado)
-             VALUES (?, ?, ?, ?, CAST(? AS jsonb), ?)
-             ON CONFLICT (evento_id, cpf) DO NOTHING',
-            [$id, $department, $name, $cpf, $signature, $current['texto_presenca']]
-        );
-    });
-}
-
-function drawAll(int $eventId, int $standbyCount): void
-{
-    $prizes = query('SELECT id, quantidade FROM gazin_eventos_brindes WHERE evento_id = ? ORDER BY id', [$eventId])->fetchAll();
-    $quantity = (int) array_sum(array_column($prizes, 'quantidade'));
-    if ($quantity === 0) {
-        throw new DomainException('Cadastre pelo menos um brinde antes de sortear.');
-    }
-    $people = query('SELECT id FROM gazin_eventos_presencas WHERE evento_id = ?', [$eventId])->fetchAll(PDO::FETCH_COLUMN);
-    $peopleCount = count($people);
-    if ($quantity > $peopleCount) {
-        throw new DomainException('Há mais brindes que participantes. Ajuste as quantidades antes de sortear.');
-    }
-    if ($standbyCount > $peopleCount - $quantity) {
-        throw new DomainException('A quantidade de suplentes supera o número de participantes restantes.');
-    }
-
-    $drawCount = $quantity + $standbyCount;
-    for ($position = 0; $position < $drawCount; $position++) {
-        $selected = random_int($position, $peopleCount - 1);
-        [$people[$position], $people[$selected]] = [$people[$selected], $people[$position]];
-    }
-
-    $position = 0;
-    $insert = db()->prepare('INSERT INTO gazin_eventos_resultados (evento_id, ordem, presenca_id, brinde_id) VALUES (?, ?, ?, ?)');
-    foreach ($prizes as $prize) {
-        for ($unit = 0; $unit < (int) $prize['quantidade']; $unit++) {
-            $insert->execute([$eventId, $position + 1, $people[$position], $prize['id']]);
-            $position++;
-        }
-    }
-    for (; $position < $drawCount; $position++) {
-        $insert->execute([$eventId, $position + 1, $people[$position], null]);
-    }
-    query('UPDATE gazin_eventos_eventos SET sorteado_em = CURRENT_TIMESTAMP WHERE id = ?', [$eventId]);
-}
-
+/**
+ * Executa uma ação do painel com o evento travado, para dois cliques simultâneos não se atropelarem.
+ * Estados do evento: open (recebendo presenças) -> closed (sorteio liberado) -> drawn (finalizado).
+ * Só volta de closed para open enquanto ninguém tiver sido sorteado.
+ */
 function updateEvent(array $event, string $action): string
 {
     return transaction(static function () use ($event, $action): string {
         $id = (int) $event['id'];
         $state = eventState(lockEvent($id));
         if ($state === 'drawn') {
-            if ($action === 'sortear') {
+            if (in_array($action, ['sortear', 'finalizar'], true)) {
                 return 'O sorteio já está salvo.';
             }
             throw new DomainException('Este evento já tem um resultado salvo.');
@@ -229,21 +120,22 @@ function updateEvent(array $event, string $action): string
                 query('UPDATE gazin_eventos_eventos SET encerrado_em = COALESCE(encerrado_em, CURRENT_TIMESTAMP) WHERE id = ?', [$id]);
                 return 'Lista de presença encerrada.';
             case 'reabrir':
+                if (winners($id)) {
+                    throw new DomainException('O sorteio já começou. A lista não pode mais ser reaberta.');
+                }
                 query('UPDATE gazin_eventos_eventos SET encerrado_em = NULL WHERE id = ?', [$id]);
                 return 'Lista de presença reaberta.';
+            case 'sortear_brinde':
             case 'sortear':
+            case 'finalizar':
                 if ($state !== 'closed') {
                     throw new DomainException('Encerre a lista de presença antes de sortear.');
                 }
-                $standbyInput = input($_POST, 'suplentes');
-                $standbyCount = $standbyInput === '' ? 0 : filter_var($standbyInput, FILTER_VALIDATE_INT, [
-                    'options' => ['min_range' => 0],
-                ]);
-                if ($standbyCount === false) {
-                    throw new DomainException('Informe uma quantidade válida de suplentes.');
+                if ($action === 'sortear_brinde') {
+                    return drawPrize($id);
                 }
-                drawAll($id, $standbyCount);
-                return 'Sorteio concluído. Os resultados estão no telão.';
+                finishDraw($id, $action === 'sortear');
+                return $action === 'sortear' ? 'Sorteio concluído. Os resultados estão no telão.' : 'Sorteio finalizado.';
             case 'salvar_brinde':
                 $name = input($_POST, 'brinde');
                 $quantity = filter_var(input($_POST, 'quantidade'), FILTER_VALIDATE_INT, [
@@ -254,6 +146,9 @@ function updateEvent(array $event, string $action): string
                 }
                 $prizeId = filter_var(input($_POST, 'brinde_id'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
                 if ($prizeId) {
+                    if ($quantity < drawnUnits($id, $prizeId)) {
+                        throw new DomainException('A quantidade não pode ser menor que o número de unidades já sorteadas.');
+                    }
                     query('UPDATE gazin_eventos_brindes SET nome = ?, quantidade = ? WHERE evento_id = ? AND id = ?', [$name, $quantity, $id, $prizeId]);
                 } else {
                     query('INSERT INTO gazin_eventos_brindes (evento_id, nome, quantidade) VALUES (?, ?, ?)', [$id, $name, $quantity]);
@@ -264,6 +159,9 @@ function updateEvent(array $event, string $action): string
                 if (!$prizeId) {
                     throw new DomainException('Brinde indisponível.');
                 }
+                if (drawnUnits($id, $prizeId) > 0) {
+                    throw new DomainException('Este brinde já tem ganhador e não pode ser removido.');
+                }
                 query('DELETE FROM gazin_eventos_brindes WHERE evento_id = ? AND id = ?', [$id, $prizeId]);
                 return 'Brinde removido.';
         }
@@ -271,6 +169,7 @@ function updateEvent(array $event, string $action): string
     });
 }
 
+/** Apaga o evento e tudo o que depende dele. Não há como recuperar. */
 function deleteEvent(int $id): void
 {
     transaction(static function () use ($id): void {
@@ -282,12 +181,3 @@ function deleteEvent(int $id): void
     });
 }
 
-function screenData(array $event): array
-{
-    $state = eventState($event);
-    return [
-        'state' => $state,
-        'count' => attendanceCount((int) $event['id']),
-        'winners' => $state === 'drawn' ? winners((int) $event['id']) : [],
-    ];
-}

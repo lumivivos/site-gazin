@@ -1,0 +1,189 @@
+<?php
+declare(strict_types=1);
+
+// Regras do sorteio e dados que o telão consulta.
+//
+// Cada clique em "Sortear" grava um lote na tabela de resultados. O telão guarda o número do último lote
+// que já mostrou e pede o seguinte, por isso nenhum sorteio se perde nem se repete na tela.
+// O ganhador é sempre decidido aqui, com random_int. A roleta do telão só apresenta o resultado salvo.
+
+/** Brindes do evento com a quantidade que já foi sorteada. */
+function eventPrizes(int $id): array
+{
+    return query(
+        'SELECT b.id, b.nome, b.quantidade, count(r.ordem) AS sorteados
+           FROM gazin_eventos_brindes b
+           LEFT JOIN gazin_eventos_resultados r ON r.evento_id = b.evento_id AND r.brinde_id = b.id
+          WHERE b.evento_id = ? GROUP BY b.id ORDER BY b.id',
+        [$id]
+    )->fetchAll();
+}
+
+/** Ganhadores na ordem do sorteio, sem os suplentes (resultados sem brinde). */
+function winners(int $id, ?int $lastDraw = null): array
+{
+    return query(
+        'SELECT p.nome AS pessoa, b.nome AS brinde
+           FROM gazin_eventos_resultados r
+           JOIN gazin_eventos_presencas p ON p.evento_id = r.evento_id AND p.id = r.presenca_id
+           JOIN gazin_eventos_brindes b ON b.evento_id = r.evento_id AND b.id = r.brinde_id
+          WHERE r.evento_id = ? AND r.lote <= ?
+          ORDER BY r.ordem',
+        [$id, $lastDraw ?? 2147483647]
+    )->fetchAll();
+}
+
+/** Sorteia uma pessoa para cada item de $slots (id do brinde, ou null para suplente). Quem já saiu não participa. */
+function drawPeople(int $eventId, array $slots, string $mode): void
+{
+    $people = query(
+        'SELECT p.id FROM gazin_eventos_presencas p
+          WHERE p.evento_id = ? AND NOT EXISTS (
+                SELECT 1 FROM gazin_eventos_resultados r WHERE r.evento_id = p.evento_id AND r.presenca_id = p.id)
+          ORDER BY p.id',
+        [$eventId]
+    )->fetchAll(PDO::FETCH_COLUMN);
+    $peopleCount = count($people);
+    $prizeCount = count(array_filter($slots, static fn(?int $slot): bool => $slot !== null));
+    if ($prizeCount > $peopleCount) {
+        throw new DomainException('Há mais brindes que participantes disponíveis. Ajuste a quantidade antes de sortear.');
+    }
+    if (count($slots) > $peopleCount) {
+        throw new DomainException('A quantidade de suplentes supera o número de participantes restantes.');
+    }
+
+    $last = query(
+        'SELECT COALESCE(max(ordem), 0) AS ordem, COALESCE(max(lote), 0) AS lote FROM gazin_eventos_resultados WHERE evento_id = ?',
+        [$eventId]
+    )->fetch();
+    $insert = db()->prepare(
+        'INSERT INTO gazin_eventos_resultados (evento_id, ordem, presenca_id, brinde_id, lote, modo) VALUES (?, ?, ?, ?, ?, ?)'
+    );
+    foreach ($slots as $position => $prizeId) {
+        $selected = random_int($position, $peopleCount - 1);
+        [$people[$position], $people[$selected]] = [$people[$selected], $people[$position]];
+        $insert->execute([$eventId, $last['ordem'] + $position + 1, $people[$position], $prizeId, $last['lote'] + 1, $mode]);
+    }
+}
+
+/** Sorteia as unidades pedidas de um brinde. A roleta aceita até 10 por vez para não ficar longa demais. */
+function drawPrize(int $eventId): string
+{
+    $prizeId = filter_var(input($_POST, 'brinde_id'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+    $prize = array_column(eventPrizes($eventId), null, 'id')[$prizeId ?: 0] ?? null;
+    if (!$prize) {
+        throw new DomainException('Selecione um brinde para sortear.');
+    }
+    $mode = input($_POST, 'modo');
+    if (!in_array($mode, ['roleta', 'suspense'], true)) {
+        throw new DomainException('Escolha entre roleta e suspense.');
+    }
+    $left = (int) $prize['quantidade'] - (int) $prize['sorteados'];
+    $quantity = filter_var(input($_POST, 'unidades'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+    if (!$quantity || $quantity > $left) {
+        throw new DomainException($left > 0 ? 'Informe de 1 a ' . $left . ' para este brinde.' : 'Este brinde já foi todo sorteado.');
+    }
+    if ($mode === 'roleta' && $quantity > 10) {
+        throw new DomainException('Na roleta, sorteie até 10 unidades por vez.');
+    }
+    drawPeople($eventId, array_fill(0, $quantity, $prizeId), $mode);
+    return 'Sorteio de ' . $prize['nome'] . ' feito. O resultado aparece no telão.';
+}
+
+/** Encerra o sorteio do evento, com suplentes opcionais. Com $drawRemaining, antes sorteia tudo o que resta. */
+function finishDraw(int $eventId, bool $drawRemaining): void
+{
+    $standbyInput = input($_POST, 'suplentes');
+    $standbyCount = $standbyInput === '' ? 0 : filter_var($standbyInput, FILTER_VALIDATE_INT, ['options' => ['min_range' => 0]]);
+    if ($standbyCount === false || $standbyCount > attendanceCount($eventId)) {
+        throw new DomainException('Informe uma quantidade válida de suplentes.');
+    }
+    $slots = [];
+    if ($drawRemaining) {
+        $prizes = eventPrizes($eventId);
+        $left = array_sum(array_column($prizes, 'quantidade')) - array_sum(array_column($prizes, 'sorteados'));
+        if ($left === 0) {
+            throw new DomainException('Cadastre pelo menos um brinde antes de sortear.');
+        }
+        if ($left > attendanceCount($eventId)) {
+            throw new DomainException('Há mais brindes que participantes. Ajuste as quantidades antes de sortear.');
+        }
+        foreach ($prizes as $prize) {
+            for ($unit = (int) $prize['sorteados']; $unit < (int) $prize['quantidade']; $unit++) {
+                $slots[] = (int) $prize['id'];
+            }
+        }
+    } elseif (!winners($eventId)) {
+        throw new DomainException('Sorteie pelo menos um brinde antes de finalizar.');
+    }
+    for ($standby = 0; $standby < $standbyCount; $standby++) {
+        $slots[] = null;
+    }
+    drawPeople($eventId, $slots, 'suspense');
+    query('UPDATE gazin_eventos_eventos SET sorteado_em = CURRENT_TIMESTAMP WHERE id = ?', [$eventId]);
+}
+
+/** Unidades de um brinde que já têm ganhador. Impede reduzir ou remover o que já saiu. */
+function drawnUnits(int $eventId, int $prizeId): int
+{
+    return (int) query(
+        'SELECT count(*) FROM gazin_eventos_resultados WHERE evento_id = ? AND brinde_id = ?',
+        [$eventId, $prizeId]
+    )->fetchColumn();
+}
+
+/** Número do último lote com ganhadores, ou 0. */
+function lastDraw(int $eventId): int
+{
+    return (int) query(
+        'SELECT COALESCE(max(lote), 0) FROM gazin_eventos_resultados WHERE evento_id = ? AND brinde_id IS NOT NULL',
+        [$eventId]
+    )->fetchColumn();
+}
+
+/** Dados do telão. $seen é o último lote já apresentado; o seguinte vai em "draw" para ser animado. */
+function screenData(array $event, int $seen): array
+{
+    $id = (int) $event['id'];
+    $next = query(
+        'SELECT lote, modo FROM gazin_eventos_resultados
+          WHERE evento_id = ? AND brinde_id IS NOT NULL AND lote > ? ORDER BY lote LIMIT 1',
+        [$id, $seen]
+    )->fetch();
+    return [
+        'state' => eventState($event),
+        'count' => attendanceCount($id),
+        'winners' => winners($id, $next ? (int) $next['lote'] : null),
+        'draw' => $next ? drawForScreen($id, (int) $next['lote'], $next['modo']) : null,
+    ];
+}
+
+/** Nomes que entram na roleta e a posição de cada ganhador na lista. Usa posição porque pode haver nomes iguais. */
+function drawForScreen(int $eventId, int $draw, string $mode): array
+{
+    // Participam deste lote todos os presentes que não ganharam nos lotes anteriores.
+    $people = query(
+        'SELECT p.id, p.nome FROM gazin_eventos_presencas p
+          WHERE p.evento_id = ? AND NOT EXISTS (
+                SELECT 1 FROM gazin_eventos_resultados r
+                 WHERE r.evento_id = p.evento_id AND r.presenca_id = p.id AND r.lote < ?)
+          ORDER BY p.id',
+        [$eventId, $draw]
+    )->fetchAll();
+    $positions = array_flip(array_column($people, 'id'));
+    $results = query(
+        'SELECT r.presenca_id, b.nome AS brinde FROM gazin_eventos_resultados r
+           JOIN gazin_eventos_brindes b ON b.evento_id = r.evento_id AND b.id = r.brinde_id
+          WHERE r.evento_id = ? AND r.lote = ? ORDER BY r.ordem',
+        [$eventId, $draw]
+    )->fetchAll();
+    return [
+        'id' => $draw,
+        'mode' => $mode,
+        'names' => array_column($people, 'nome'),
+        'winners' => array_map(
+            static fn(array $result): array => ['index' => $positions[$result['presenca_id']], 'prize' => $result['brinde']],
+            $results
+        ),
+    ];
+}

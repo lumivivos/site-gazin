@@ -1,0 +1,71 @@
+<?php
+declare(strict_types=1);
+
+// Telão: QR Code grande enquanto a lista está aberta, roleta ou suspense e ganhadores.
+// O comportamento fica em public/assets/stage.js.
+
+function winnerCards(array $winners): void
+{
+    foreach ($winners as $winner) {
+        ?>
+        <li class="winner"><span><?= e($winner['brinde']) ?></span><strong><?= e($winner['pessoa']) ?></strong></li>
+        <?php
+    }
+}
+
+function screenPage(array $event, array $data, int $seen): void
+{
+    $state = $data['state'];
+    $hasWinners = $data['winners'] !== [];
+    $presence = publicLink(['presenca' => $event['codigo']]);
+    $label = $state === 'drawn' ? 'Resultado do sorteio' : 'Sorteio em andamento';
+    pageStart('Telão · ' . $event['nome'], 'stage');
+    ?>
+    <main class="stage-shell" data-stage="<?= e(linkTo(['telao' => $event['codigo_telao'], 'estado' => '1'])) ?>" data-state="<?= e($state) ?>" data-seen="<?= e($seen) ?>">
+        <header class="stage-header">
+            <?php brand(); ?>
+            <div class="stage-actions">
+                <button class="button stage-button" data-stage-compact type="button" aria-pressed="false" hidden>Modo compacto</button>
+                <button class="button stage-button stage-sound" data-stage-sound type="button" <?= $state === 'drawn' ? 'hidden' : '' ?>>Ativar som</button>
+                <button class="button stage-button" data-fullscreen type="button">Tela cheia</button>
+            </div>
+        </header>
+        <section class="stage-hero">
+            <p class="eyebrow" data-stage-label <?= $state === 'drawn' || $hasWinners ? '' : 'hidden' ?>><?= e($label) ?></p>
+            <h1 class="<?= e(nameSize($event['nome'])) ?>"><?= e($event['nome']) ?></h1>
+        </section>
+        <div class="stage-checkin" data-stage-open <?= $state !== 'open' ? 'hidden' : '' ?>>
+            <div class="stage-qr"><?php qrCanvas($presence); ?></div>
+            <div class="stage-call">
+                <h2>Registre sua presença</h2>
+                <p>Aponte a câmera do celular para o QR Code.</p>
+                <div class="stage-call-actions">
+                    <button class="button" data-qr-open type="button">Ampliar QR Code <span aria-hidden="true">⤢</span></button>
+                    <a href="<?= e($presence) ?>">Abrir formulário</a>
+                </div>
+            </div>
+        </div>
+        <div class="stage-closed" data-stage-closed <?= $state !== 'closed' || $hasWinners ? 'hidden' : '' ?>>
+            <h2>Lista de presença encerrada</h2><p>O sorteio vai começar.</p>
+        </div>
+        <p class="stage-count" data-stage-count-wrap <?= $state === 'drawn' || $hasWinners ? 'hidden' : '' ?>><strong data-stage-count><?= e($data['count']) ?></strong> presenças registradas</p>
+        <ul class="winners-grid" data-stage-winners aria-label="Ganhadores" <?= !$hasWinners ? 'hidden' : '' ?>><?php winnerCards($data['winners']); ?></ul>
+        <p class="stage-poll-error" data-stage-error hidden>Reconectando ao painel…</p>
+        <section class="qr-full" data-qr-full role="dialog" aria-modal="true" aria-label="QR Code da lista de presença" hidden>
+            <button class="button stage-button" data-qr-close type="button">Fechar <span aria-hidden="true">×</span></button>
+            <h2><?= e($event['nome']) ?></h2>
+            <div class="qr-full-code"><?php qrCanvas($presence); ?></div>
+            <p>Aponte a câmera e registre sua presença</p>
+        </section>
+        <section class="draw-show" data-draw aria-label="Sorteio" hidden>
+            <p class="draw-prize" data-draw-prize></p>
+            <div class="wheel" data-draw-wheel hidden><canvas width="1400" height="1400" aria-hidden="true"></canvas><i aria-hidden="true"></i></div>
+            <p class="draw-count" data-draw-count aria-hidden="true" hidden></p>
+            <p class="draw-name" data-draw-name></p>
+            <p class="visually-hidden" data-draw-status role="status"></p>
+        </section>
+        <canvas class="confetti" data-confetti aria-hidden="true" hidden></canvas>
+    </main>
+    <?php
+    pageEnd();
+}

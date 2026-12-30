@@ -1,6 +1,8 @@
 <?php
 declare(strict_types=1);
 
+// Painel do organizador: menu, novo evento, Dashboard e lista de presença. A aba Sorteio está em admin-draw-view.php.
+
 function statusBadge(array $event): void
 {
     $state = eventState($event);
@@ -8,14 +10,30 @@ function statusBadge(array $event): void
     ?><span class="status <?= e($state) ?>"><?= e($labels[$state]) ?></span><?php
 }
 
+/** Atributos que fazem o formulário abrir o modal de confirmação antes de enviar. */
+function confirmation(string $title, string $text, string $button, bool $danger = false): string
+{
+    return 'data-confirm="' . e($text) . '" data-confirm-title="' . e($title) . '" data-confirm-button="' . e($button) . '"'
+        . ($danger ? ' data-confirm-danger' : '');
+}
+
 function actionButton(string $action, string $label, string $class = 'secondary', string $confirmation = ''): void
 {
     ?>
-    <form method="post" <?= $confirmation !== '' ? 'data-confirm="' . e($confirmation) . '"' : '' ?>>
+    <form method="post" <?= $confirmation ?>>
         <?php csrfField(); ?>
         <button class="button <?= e($class) ?>" name="acao" value="<?= e($action) ?>" type="submit"><?= e($label) ?></button>
     </form>
     <?php
+}
+
+function closeAttendanceButton(): void
+{
+    actionButton('encerrar', 'Encerrar lista de presença', 'primary', confirmation(
+        'Encerrar a lista de presença?',
+        'Ninguém mais vai conseguir registrar presença. Você pode reabrir a lista enquanto o sorteio não for feito.',
+        'Sim, encerrar'
+    ));
 }
 
 function adminSidebar(array $events, ?array $event, bool $creating): void
@@ -33,12 +51,12 @@ function adminSidebar(array $events, ?array $event, bool $creating): void
                 </a>
             <?php endforeach; ?>
         </nav>
-        <div class="sidebar-footer"><?php actionButton('sair', 'Sair da conta', 'sidebar-logout'); ?></div>
+        <div class="sidebar-footer"><?php actionButton('sair', 'Sair da conta', 'sidebar-logout', confirmation('Deseja sair?', 'A sessão será encerrada e você volta para a página inicial.', 'Sim, sair')); ?></div>
     </aside>
     <?php
 }
 
-function newEventForm(array $draft, ?array $source): void
+function newEventForm(array $draft, ?array $source, ?array $notice, bool $canCancel): void
 {
     $formUrl = ['novo' => '1'];
     if ($source) {
@@ -52,124 +70,70 @@ function newEventForm(array $draft, ?array $source): void
     }
     $title = $source ? 'Duplicar evento' : 'Novo evento';
     ?>
-    <header class="admin-heading">
-        <p class="eyebrow">Eventos</p>
-        <h1><?= e($title) ?></h1>
-        <?php if ($source): ?>
-            <p>Escolha a data da cópia de <strong><?= e($source['nome']) ?></strong>. O novo evento terá os mesmos brindes, um QR Code próprio e uma lista de presença vazia.</p>
-        <?php else: ?>
-            <p>Preencha os dados para liberar a lista de presença.</p>
-        <?php endif; ?>
-    </header>
-    <form method="post" action="<?= e(linkTo($formUrl)) ?>" class="panel form-stack new-form">
-        <?php csrfField(); ?>
-        <input type="hidden" name="acao" value="criar">
-        <label>Nome do evento<input name="nome" maxlength="140" value="<?= e(input($draft, 'nome')) ?>" required></label>
-        <label>Data do evento<input type="date" name="data" value="<?= e(input($draft, 'data')) ?>" required></label>
-        <label>Departamentos
-            <textarea name="departamentos" rows="5" aria-describedby="departments-help" required><?= e(input($draft, 'departamentos')) ?></textarea>
-            <span class="help" id="departments-help">Informe um departamento por linha.</span>
-        </label>
-        <div><button class="button primary" type="submit"><?= $source ? 'Criar cópia' : 'Criar evento' ?> <span aria-hidden="true">→</span></button></div>
-    </form>
-    <?php
-}
-
-function prizeForm(?array $prize = null): void
-{
-    ?>
-    <form method="post" class="prize-form" aria-label="<?= $prize ? 'Editar brinde' : 'Adicionar brinde' ?>">
-        <?php csrfField(); ?>
-        <input type="hidden" name="acao" value="salvar_brinde">
-        <?php if ($prize): ?><input type="hidden" name="brinde_id" value="<?= e($prize['id']) ?>"><?php endif; ?>
-        <label>Nome do brinde<input name="brinde" maxlength="120" value="<?= e($prize['nome'] ?? '') ?>" required></label>
-        <label>Quantidade<input name="quantidade" type="number" min="1" max="2147483647" value="<?= e($prize['quantidade'] ?? '1') ?>" required></label>
-        <button class="button <?= $prize ? 'secondary' : 'primary' ?>" type="submit"><?= $prize ? 'Salvar' : 'Adicionar' ?></button>
-    </form>
-    <?php
-}
-
-function adminDraw(array $event, array $prizes, int $people, int $quantity): void
-{
-    $state = eventState($event);
-    $screen = linkTo(['telao' => $event['codigo_telao']]);
-    ?>
-    <section class="panel" id="sorteio">
-        <div class="panel-heading"><h2>Sorteio</h2><p>Uma chance por participante. Cada pessoa pode ganhar um brinde.</p></div>
-        <?php if ($state === 'drawn'): ?>
-            <ul class="winners-grid admin-winners" aria-label="Ganhadores"><?php winnerCards(winners((int) $event['id'])); ?></ul>
-            <?php
-            $standbys = query(
-                'SELECT p.nome FROM gazin_eventos_resultados r
-                   JOIN gazin_eventos_presencas p ON p.evento_id = r.evento_id AND p.id = r.presenca_id
-                  WHERE r.evento_id = ? AND r.brinde_id IS NULL ORDER BY r.ordem',
-                [$event['id']]
-            )->fetchAll(PDO::FETCH_COLUMN);
-            ?>
-            <?php if ($standbys): ?>
-                <div class="draw-standbys">
-                    <h3>Suplentes</h3>
-                    <p class="help">Consulte esta ordem se algum ganhador não puder receber o brinde. A lista fica no painel.</p>
-                    <ol><?php foreach ($standbys as $name): ?><li><?= e($name) ?></li><?php endforeach; ?></ol>
-                </div>
-            <?php endif; ?>
-            <a class="button primary" href="<?= e($screen) ?>" target="_blank" rel="noopener">Ver resultado no telão <span aria-hidden="true">↗</span></a>
-        <?php else: ?>
-            <?php prizeForm(); ?>
-            <?php if ($prizes): ?>
-                <ul class="prizes">
-                    <?php foreach ($prizes as $prize): ?>
-                        <li>
-                            <details>
-                                <summary><strong><?= e($prize['nome']) ?></strong><span><?= e($prize['quantidade']) ?> un. · Editar</span></summary>
-                                <div class="prize-edit">
-                                    <?php prizeForm($prize); ?>
-                                    <form method="post" data-confirm="Remover este brinde do evento?">
-                                        <?php csrfField(); ?>
-                                        <input type="hidden" name="brinde_id" value="<?= e($prize['id']) ?>">
-                                        <button class="text-button danger" name="acao" value="remover_brinde" type="submit">Remover brinde</button>
-                                    </form>
-                                </div>
-                            </details>
-                        </li>
-                    <?php endforeach; ?>
-                </ul>
+    <section class="new-event-card">
+        <header class="new-event-heading">
+            <p class="eyebrow">Eventos</p>
+            <h1><?= e($title) ?></h1>
+            <?php if ($source): ?>
+                <p>Escolha a data da cópia de <strong><?= e($source['nome']) ?></strong>. O novo evento terá os mesmos brindes, um QR Code próprio e uma lista de presença vazia.</p>
             <?php else: ?>
-                <p class="empty-note">Nenhum brinde cadastrado.</p>
+                <p>Preencha os dados para liberar a lista de presença.</p>
             <?php endif; ?>
-            <div class="draw-footer">
-                <?php if ($quantity > $people): ?>
-                    <p class="muted">Há <?= e($quantity) ?> brindes e <?= e($people) ?> participantes. O sorteio precisa de uma pessoa por brinde.</p>
-                <?php elseif ($state === 'open'): ?>
-                    <p class="muted">Encerre a lista de presença para liberar o sorteio.</p>
-                <?php elseif ($quantity === 0): ?>
-                    <p class="muted">Adicione um brinde para liberar o sorteio.</p>
-                <?php else: ?>
-                    <p class="muted">Tudo pronto para sortear <?= e($quantity) ?> <?= $quantity === 1 ? 'brinde' : 'brindes' ?>.</p>
-                <?php endif; ?>
-                <?php if ($state === 'closed' && $quantity > 0 && $quantity <= $people): ?>
-                    <form method="post" class="draw-actions" data-confirm="Sortear os brindes e publicar os ganhadores no telão?">
-                        <?php csrfField(); ?>
-                        <?php if ($people > $quantity): ?>
-                            <label>Suplentes (opcional)
-                                <input name="suplentes" type="number" min="0" max="<?= e($people - $quantity) ?>" value="0">
-                            </label>
-                        <?php endif; ?>
-                        <button class="button primary" name="acao" value="sortear" type="submit">Sortear todos os brindes</button>
-                    </form>
-                <?php else: ?>
-                    <button class="button primary" type="button" disabled>Sortear todos os brindes</button>
-                <?php endif; ?>
+        </header>
+        <?php alertBox($notice); ?>
+        <form method="post" action="<?= e(linkTo($formUrl)) ?>" class="form-stack">
+            <?php csrfField(); ?>
+            <input type="hidden" name="acao" value="criar">
+            <div class="new-event-columns">
+                <label>Nome do evento<input name="nome" maxlength="140" placeholder="Ex.: SIPAT 2027" value="<?= e(input($draft, 'nome')) ?>" required></label>
+                <div class="field date-field" data-date>
+                    <label for="data" data-date-label>Data do evento</label>
+                    <input id="data" type="date" name="data" value="<?= e(input($draft, 'data')) ?>" required>
+                    <div class="date-entry" data-date-entry hidden>
+                        <input id="data-texto" type="text" inputmode="numeric" placeholder="dd/mm/aaaa" maxlength="10" autocomplete="off">
+                        <button type="button" data-date-open aria-label="Abrir calendário" aria-expanded="false">
+                            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M8 3v4M16 3v4M3 10h18"/></svg>
+                        </button>
+                    </div>
+                    <div class="calendar" data-date-calendar role="dialog" aria-label="Escolher data" hidden></div>
+                </div>
             </div>
-        <?php endif; ?>
+            <div class="departments" data-departments="<?= e(json_encode(departmentOptions(), JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE)) ?>">
+                <label for="departamentos" data-departments-label>Departamentos</label>
+                <textarea id="departamentos" name="departamentos" rows="5" aria-describedby="departments-help" required><?= e(input($draft, 'departamentos')) ?></textarea>
+                <div class="departments-entry" data-departments-ui hidden>
+                    <input id="novo-departamento" type="text" placeholder="Ex.: TI, RH, Financeiro" autocomplete="off" aria-describedby="departments-help">
+                    <button class="button secondary" type="button" data-departments-add>Adicionar</button>
+                </div>
+                <p class="help" id="departments-help">Separe por vírgula, ponto, ponto e vírgula ou quebra de linha.</p>
+                <div class="departments-box" data-departments-ui hidden>
+                    <div class="departments-bar">
+                        <strong data-departments-count aria-live="polite"></strong>
+                        <span>
+                            <button class="text-button" type="button" data-departments-all>Adicionar todos</button>
+                            <button class="text-button danger" type="button" data-departments-clear>Remover todos</button>
+                        </span>
+                    </div>
+                    <ul class="chips" data-departments-chosen aria-label="Departamentos do evento"></ul>
+                    <div data-departments-suggestions>
+                        <p class="help">Clique para adicionar:</p>
+                        <ul class="chips" data-departments-options aria-label="Sugestões de departamentos"></ul>
+                    </div>
+                </div>
+            </div>
+            <div class="new-event-actions">
+                <?php if ($canCancel): ?><a class="button secondary" href="<?= e(linkTo($source ? ['evento' => $source['codigo']] : ['painel' => '1'])) ?>">Cancelar</a><?php endif; ?>
+                <button class="button primary" type="submit"><?= $source ? 'Criar cópia' : 'Criar evento' ?> <span aria-hidden="true">→</span></button>
+            </div>
+        </form>
     </section>
     <?php
 }
 
-function attendanceList(array $event, int $people): void
+function attendanceList(array $event, int $people, bool $visible): void
 {
     $eventId = (int) $event['id'];
-    $eventParams = ['evento' => $event['codigo']];
+    $eventParams = ['evento' => $event['codigo'], 'aba' => 'presencas'];
     $filters = attendanceFilters($_GET);
     $eventUrl = $eventParams + $filters;
     $departments = eventDepartments($eventId);
@@ -193,12 +157,13 @@ function attendanceList(array $event, int $people): void
         [...$parameters, $offset]
     )->fetchAll();
     ?>
-    <section class="panel" id="presencas">
+    <section class="panel" id="presencas" data-tab="presencas" <?= $visible ? '' : 'hidden' ?>>
         <div class="panel-heading attendance-heading">
             <div><h2>Lista de presença</h2><p><?= $filters ? e($matches) . ' de ' : '' ?><?= e($people) ?> <?= $people === 1 ? 'presença registrada' : 'presenças registradas' ?></p></div>
             <a class="button secondary" href="<?= e(linkTo($eventUrl + ['exportar' => 'presencas'])) ?>" download>Exportar CSV</a>
         </div>
-        <form method="get" action="./#presencas" class="attendance-filters" aria-label="Filtrar lista de presença">
+        <form method="get" action="./" class="attendance-filters" aria-label="Filtrar lista de presença">
+            <input type="hidden" name="aba" value="presencas">
             <input type="hidden" name="evento" value="<?= e($event['codigo']) ?>">
             <label>Buscar por nome<input type="search" name="busca" maxlength="140" value="<?= e($filters['busca'] ?? '') ?>"></label>
             <label>Departamento
@@ -210,11 +175,11 @@ function attendanceList(array $event, int $people): void
                 </select>
             </label>
             <button class="button secondary" type="submit">Filtrar</button>
-            <?php if ($filters): ?><a class="text-button" href="<?= e(linkTo($eventParams)) ?>#presencas">Limpar filtros</a><?php endif; ?>
+            <?php if ($filters): ?><a class="button clear-filters" href="<?= e(linkTo($eventParams)) ?>"><span aria-hidden="true">×</span> Limpar filtros</a><?php endif; ?>
         </form>
         <?php if ($record): ?>
             <div class="record">
-                <div class="record-heading"><h3><?= e($record['nome']) ?></h3><a class="text-button" href="<?= e(linkTo($eventUrl + ['pagina' => $page])) ?>#presencas">Fechar ficha</a></div>
+                <div class="record-heading"><h3><?= e($record['nome']) ?></h3><a class="text-button" href="<?= e(linkTo($eventUrl + ['pagina' => $page])) ?>">Fechar ficha</a></div>
                 <dl>
                     <div><dt>CPF</dt><dd><?= e(preg_replace('/(\d{3})(\d{3})(\d{3})(\d{2})/', '$1.$2.$3-$4', $record['cpf'])) ?></dd></div>
                     <div><dt>Departamento</dt><dd><?= e($record['departamento']) ?></dd></div>
@@ -235,7 +200,7 @@ function attendanceList(array $event, int $people): void
                                 <th scope="row"><?= e($person['nome']) ?></th>
                                 <td><?= e($person['departamento']) ?></td>
                                 <td><time datetime="<?= e((new DateTimeImmutable($person['registrado_em']))->format(DATE_ATOM)) ?>"><?= e((new DateTimeImmutable($person['registrado_em']))->format('d/m · H:i')) ?></time></td>
-                                <td><a href="<?= e(linkTo($eventUrl + ['pagina' => $page, 'ficha' => $person['id']])) ?>#presencas" aria-label="Ver ficha de <?= e($person['nome']) ?>">Ver ficha</a></td>
+                                <td><a href="<?= e(linkTo($eventUrl + ['pagina' => $page, 'ficha' => $person['id']])) ?>" aria-label="Ver ficha de <?= e($person['nome']) ?>">Ver ficha</a></td>
                             </tr>
                         <?php endforeach; ?>
                     </tbody>
@@ -243,9 +208,9 @@ function attendanceList(array $event, int $people): void
             </div>
             <?php if ($pages > 1): ?>
                 <nav class="pagination" aria-label="Páginas da lista de presença">
-                    <?php if ($page > 1): ?><a href="<?= e(linkTo($eventUrl + ['pagina' => $page - 1])) ?>#presencas">Anterior</a><?php endif; ?>
+                    <?php if ($page > 1): ?><a href="<?= e(linkTo($eventUrl + ['pagina' => $page - 1])) ?>">Anterior</a><?php endif; ?>
                     <span>Página <?= e($page) ?> de <?= e($pages) ?></span>
-                    <?php if ($page < $pages): ?><a href="<?= e(linkTo($eventUrl + ['pagina' => $page + 1])) ?>#presencas">Próxima</a><?php endif; ?>
+                    <?php if ($page < $pages): ?><a href="<?= e(linkTo($eventUrl + ['pagina' => $page + 1])) ?>">Próxima</a><?php endif; ?>
                 </nav>
             <?php endif; ?>
         <?php endif; ?>
@@ -253,34 +218,80 @@ function attendanceList(array $event, int $people): void
     <?php
 }
 
-function eventOverview(array $event, ?array $notice): void
+function tabLink(array $event, string $tab, string $class, bool $current = false): string
+{
+    return 'class="' . e($class) . '" data-tab-link="' . e($tab) . '" href="' . e(linkTo(['evento' => $event['codigo'], 'aba' => $tab])) . '"'
+        . ($current ? ' aria-current="page"' : '');
+}
+
+/** Mostra no Dashboard o que o organizador deve fazer agora. */
+function nextStep(array $event, int $people, int $quantity, int $drawn): void
 {
     $state = eventState($event);
-    $people = attendanceCount((int) $event['id']);
-    $prizes = query('SELECT * FROM gazin_eventos_brindes WHERE evento_id = ? ORDER BY id', [$event['id']])->fetchAll();
+    [$title, $text] = match (true) {
+        $state === 'drawn' => ['Sorteio concluído', 'Os resultados estão salvos. Consulte os ganhadores na aba Sorteio ou no telão.'],
+        $state === 'open' => ['Lista de presença aberta', 'Mostre o QR Code para os funcionários assinarem. Quando todos terminarem, encerre a lista.'],
+        $people === 0 => ['Lista encerrada sem presenças', 'Reabra a lista para os funcionários assinarem.'],
+        $quantity === 0 => ['Cadastre os brindes', 'A lista está encerrada. Adicione os brindes para começar o sorteio.'],
+        $drawn > 0 => ['Sorteio em andamento', $drawn . ' de ' . $quantity . ' brindes sorteados.'],
+        default => ['Tudo pronto para o sorteio', 'A lista está encerrada. Abra o telão e sorteie os brindes.'],
+    };
+    ?>
+    <section class="next-step">
+        <div><p class="eyebrow">Agora</p><h2><?= e($title) ?></h2><p><?= e($text) ?></p></div>
+        <div class="next-step-actions">
+            <?php if ($state === 'open'): ?>
+                <?php closeAttendanceButton(); ?>
+            <?php else: ?>
+                <?php if ($state === 'closed' && $drawn === 0) { actionButton('reabrir', 'Reabrir lista de presença', 'secondary'); } ?>
+                <?php if ($people > 0): ?><a <?= tabLink($event, 'sorteio', 'button primary') ?>><?= $state === 'drawn' ? 'Ver ganhadores' : 'Ir para o sorteio' ?> <span aria-hidden="true">→</span></a><?php endif; ?>
+            <?php endif; ?>
+        </div>
+    </section>
+    <?php
+}
+
+function eventOverview(array $event, ?array $notice): void
+{
+    $id = (int) $event['id'];
+    $people = attendanceCount($id);
+    $prizes = eventPrizes($id);
     $quantity = (int) array_sum(array_column($prizes, 'quantidade'));
+    $drawn = (int) array_sum(array_column($prizes, 'sorteados'));
     $publicUrl = publicLink(['presenca' => $event['codigo']]);
+    $tabs = ['painel' => 'Dashboard', 'sorteio' => 'Sorteio', 'presencas' => 'Lista de presença'];
+    $tab = input($_GET, 'aba');
+    if (!isset($tabs[$tab])) {
+        $tab = 'painel';
+    }
+    $departments = query(
+        'SELECT d.nome, count(p.id) AS total FROM gazin_eventos_departamentos d
+           LEFT JOIN gazin_eventos_presencas p ON p.departamento_id = d.id
+          WHERE d.evento_id = ? GROUP BY d.id ORDER BY total DESC, d.nome',
+        [$id]
+    )->fetchAll();
+    $latest = query(
+        'SELECT nome, registrado_em FROM gazin_eventos_presencas WHERE evento_id = ? ORDER BY id DESC LIMIT 5',
+        [$id]
+    )->fetchAll();
     ?>
     <header class="admin-heading event-heading">
         <div>
-            <p class="eyebrow"><time datetime="<?= e($event['data_evento']) ?>"><?= e(dateLabel($event['data_evento'])) ?></time></p>
-            <h1><?= e($event['nome']) ?></h1>
             <?php statusBadge($event); ?>
+            <div class="event-title"><h1><?= e($event['nome']) ?></h1><time datetime="<?= e($event['data_evento']) ?>"><?= e(dateLabel($event['data_evento'])) ?></time></div>
         </div>
-        <div class="event-actions"><a class="button secondary" target="_blank" rel="noopener" href="<?= e(linkTo(['telao' => $event['codigo_telao']])) ?>">Abrir telão <span aria-hidden="true">↗</span></a>
-            <a class="button secondary" href="<?= e(linkTo(['novo' => '1', 'duplicar' => $event['codigo']])) ?>">Duplicar evento</a>
-            <?php if ($state === 'open'): ?>
-                <?php actionButton('encerrar', 'Encerrar presença', 'secondary'); ?>
-            <?php elseif ($state === 'closed'): ?>
-                <?php actionButton('reabrir', 'Reabrir presença', 'secondary'); ?>
-            <?php endif; ?>
-        </div>
+        <a class="button secondary" target="_blank" rel="noopener" href="<?= e(linkTo(['telao' => $event['codigo_telao']])) ?>">Abrir telão <span aria-hidden="true">↗</span></a>
     </header>
     <?php alertBox($notice); ?>
-    <div class="overview">
+    <nav class="event-tabs" aria-label="Seções do evento">
+        <?php foreach ($tabs as $key => $label): ?><a <?= tabLink($event, $key, '', $key === $tab) ?>><?= e($label) ?></a><?php endforeach; ?>
+    </nav>
+    <div class="dashboard" data-tab="painel" <?= $tab === 'painel' ? '' : 'hidden' ?>>
+        <?php nextStep($event, $people, $quantity, $drawn); ?>
         <div class="metrics">
-            <a class="metric panel" href="#presencas"><strong><?= e($people) ?></strong><span>Presenças</span><i aria-hidden="true">↘</i></a>
-            <a class="metric panel" href="#sorteio"><strong><?= e($quantity) ?></strong><span>Brindes</span><i aria-hidden="true">↘</i></a>
+            <a <?= tabLink($event, 'presencas', 'metric panel') ?>><strong><?= e($people) ?></strong><span>Presenças</span><i aria-hidden="true">→</i></a>
+            <a <?= tabLink($event, 'sorteio', 'metric panel') ?>><strong><?= e($quantity) ?></strong><span>Brindes</span><i aria-hidden="true">→</i></a>
+            <a <?= tabLink($event, 'sorteio', 'metric panel') ?>><strong><?= e($drawn) ?></strong><span>Sorteados</span><i aria-hidden="true">→</i></a>
         </div>
         <section class="share-panel panel">
             <div class="share-code"><?php qrCanvas($publicUrl); ?></div>
@@ -294,17 +305,34 @@ function eventOverview(array $event, ?array $notice): void
                 </div>
             </div>
         </section>
+        <div class="dashboard-lists">
+            <section class="panel">
+                <h2>Últimas presenças</h2>
+                <?php if ($latest): ?>
+                    <ul class="summary-list"><?php foreach ($latest as $person): ?><li><span><?= e($person['nome']) ?></span><time><?= e((new DateTimeImmutable($person['registrado_em']))->format('d/m · H:i')) ?></time></li><?php endforeach; ?></ul>
+                <?php else: ?><p class="empty-note">Ninguém assinou ainda.</p><?php endif; ?>
+            </section>
+            <section class="panel">
+                <h2>Por departamento</h2>
+                <ul class="summary-list summary-scroll"><?php foreach ($departments as $department): ?><li><span><?= e($department['nome']) ?></span><b><?= e($department['total']) ?></b></li><?php endforeach; ?></ul>
+            </section>
+        </div>
+        <div class="event-deletion">
+            <a class="button secondary" href="<?= e(linkTo(['novo' => '1', 'duplicar' => $event['codigo']])) ?>">Duplicar evento</a>
+            <form method="post" action="<?= e(linkTo(['evento' => $event['codigo']])) ?>" <?= confirmation(
+                'Excluir este evento?',
+                'Você vai apagar "' . $event['nome'] . '" com ' . $people . ($people === 1 ? ' presença registrada' : ' presenças registradas')
+                    . ', assinaturas, brindes e resultado do sorteio. Não é possível recuperar depois.',
+                'Sim, excluir',
+                true
+            ) ?>>
+                <?php csrfField(); ?>
+                <button class="button danger-action" name="acao" value="excluir_evento" type="submit">Excluir evento</button>
+            </form>
+        </div>
     </div>
-    <?php adminDraw($event, $prizes, $people, $quantity); ?>
-    <?php attendanceList($event, $people); ?>
-    <details class="panel event-deletion">
-        <summary>Excluir evento</summary>
-        <p>Ao excluir este evento, você apaga também a lista de presença, as assinaturas, os brindes e o resultado do sorteio. A exclusão é permanente.</p>
-        <form method="post" action="<?= e(linkTo(['evento' => $event['codigo']])) ?>">
-            <?php csrfField(); ?>
-            <button class="button danger-action" name="acao" value="excluir_evento" type="submit">Excluir definitivamente</button>
-        </form>
-    </details>
+    <?php adminDraw($event, $prizes, $people, $tab === 'sorteio'); ?>
+    <?php attendanceList($event, $people, $tab === 'presencas'); ?>
     <?php
 }
 
@@ -314,10 +342,9 @@ function adminPage(array $events, ?array $event, bool $creating, ?array $notice,
     ?>
     <div class="admin-shell">
         <?php adminSidebar($events, $event, $creating); ?>
-        <main class="admin-main">
+        <main class="admin-main<?= $creating ? ' admin-main-center' : '' ?>">
             <?php if ($creating): ?>
-                <?php alertBox($notice); ?>
-                <?php newEventForm($draft, $source); ?>
+                <?php newEventForm($draft, $source, $notice, $events !== []); ?>
             <?php else: ?>
                 <?php eventOverview($event, $notice); ?>
             <?php endif; ?>
