@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-// Painel do organizador: menu, novo evento, Dashboard e lista de presença. A aba Sorteio está em admin-draw-view.php.
+// Painel do organizador: menu, novo evento, Dashboard e lista de presença. As abas Sorteio e Telão estão em admin-draw-view.php e admin-stage-view.php.
 
 function statusBadge(array $event): void
 {
@@ -259,7 +259,7 @@ function eventOverview(array $event, ?array $notice): void
     $quantity = (int) array_sum(array_column($prizes, 'quantidade'));
     $drawn = (int) array_sum(array_column($prizes, 'sorteados'));
     $publicUrl = publicLink(['presenca' => $event['codigo']]);
-    $tabs = ['painel' => 'Dashboard', 'sorteio' => 'Sorteio', 'presencas' => 'Lista de presença'];
+    $tabs = ['painel' => 'Dashboard', 'sorteio' => 'Sorteio', 'telao' => 'Telão', 'presencas' => 'Lista de presença'];
     $tab = input($_GET, 'aba');
     if (!isset($tabs[$tab])) {
         $tab = 'painel';
@@ -332,6 +332,7 @@ function eventOverview(array $event, ?array $notice): void
         </div>
     </div>
     <?php adminDraw($event, $prizes, $people, $tab === 'sorteio'); ?>
+    <?php adminStage($event, $people, $drawn, $tab === 'telao'); ?>
     <?php attendanceList($event, $people, $tab === 'presencas'); ?>
     <?php
 }

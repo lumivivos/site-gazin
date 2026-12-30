@@ -128,60 +128,13 @@ function createSound(button) {
     return { tick: () => tone(1500, 0, .04, .25, 'square'), fanfare, suspense, applause };
 }
 
-function turnWheel(canvas, image, angle) {
-    const context = canvas.getContext('2d');
-    context.clearRect(0, 0, canvas.width, canvas.height);
-    context.save();
-    context.translate(canvas.width / 2, canvas.height / 2);
-    context.rotate(angle);
-    context.drawImage(image, -canvas.width / 2, -canvas.height / 2);
-    context.restore();
-}
-
-// Desenha a roleta uma vez só. A animação apenas gira essa imagem.
-function paintWheel(names) {
-    const size = 1400;
-    const center = size / 2;
-    const wheel = document.createElement('canvas');
-    wheel.width = size;
-    wheel.height = size;
-    const context = wheel.getContext('2d');
-    const slice = 2 * Math.PI / names.length;
-    const colors = [['#ffffff', '#070a5f'], ['#4952c3', '#ffffff'], ['#d1d6ff', '#070a5f'], ['#070a5f', '#ffffff']];
-    const fontSize = Math.max(9, Math.min(46, slice * center * .62));
-    context.translate(center, center);
-    context.textAlign = 'right';
-    context.textBaseline = 'middle';
-    context.font = `700 ${fontSize}px "Segoe UI", system-ui, sans-serif`;
-    names.forEach((name, index) => {
-        // A última fatia não repete a cor da primeira, que fica ao lado dela.
-        const color = index === names.length - 1 && index % 4 === 0 ? 1 : index % 4;
-        context.fillStyle = colors[color][0];
-        context.beginPath();
-        context.moveTo(0, 0);
-        context.arc(0, 0, center - 14, index * slice, (index + 1) * slice);
-        context.fill();
-        context.save();
-        context.rotate((index + .5) * slice);
-        context.fillStyle = colors[color][1];
-        let label = name;
-        while (label.length > 1 && context.measureText(label).width > center * .72) {
-            label = `${label.slice(0, -2).trimEnd()}…`;
-        }
-        context.fillText(label, center - 40, 0);
-        context.restore();
-    });
-    context.lineWidth = 14;
-    context.strokeStyle = '#ffffff';
-    context.beginPath();
-    context.arc(0, 0, center - 10, 0, 2 * Math.PI);
-    context.stroke();
-    context.fillStyle = '#0b109f';
-    context.beginPath();
-    context.arc(0, 0, center * .13, 0, 2 * Math.PI);
-    context.fill();
-    context.stroke();
-    return wheel;
+// Usa a maior letra em que o texto cabe, sem quebrar palavras.
+function fitText(node, size, maxHeight) {
+    let current = size;
+    do {
+        node.style.fontSize = `${current}px`;
+        current *= .94;
+    } while (current > 18 && (node.scrollWidth > node.clientWidth || node.offsetHeight > maxHeight));
 }
 
 // Confete saindo dos dois cantos de baixo do telão. Lança por alguns segundos e termina quando a última peça sai da tela.
@@ -277,7 +230,7 @@ function createDrawShow(root, confetti, sound) {
     const countdown = find('count');
     const nameLine = find('name');
     const status = find('status');
-    const canvas = wheelBox.querySelector('canvas');
+    const wheel = createWheel(wheelBox.querySelector('canvas'));
     const intro = find('intro');
     const body = find('body');
     const spinButton = find('spin');
@@ -296,27 +249,22 @@ function createDrawShow(root, confetti, sound) {
         return throwConfetti(confetti, 3500);
     }
 
-    // Usa o maior tamanho em que o nome cabe na tela sem quebrar palavras.
     function enlargeName() {
-        let size = Math.min(window.innerWidth * .15, window.innerHeight * .34);
         nameLine.classList.add('grand');
-        do {
-            nameLine.style.fontSize = `${size}px`;
-            size *= .93;
-        } while (size > 24 && (nameLine.scrollWidth > nameLine.clientWidth || nameLine.offsetHeight > window.innerHeight * .62));
+        fitText(nameLine, Math.min(window.innerWidth * .15, window.innerHeight * .34), window.innerHeight * .62);
     }
 
     // A roleta gira devagar até alguém clicar nela ou no botão. Devolve o ângulo em que ela estava.
-    function waitForSpin(image) {
+    function waitForSpin(from) {
         return new Promise((resolve) => {
             const start = performance.now();
             const clicks = new AbortController();
-            let angle = 0;
+            let angle = from;
             let waiting = true;
             function frame(now) {
                 if (waiting) {
-                    angle = Math.max(0, now - start) * .00012;
-                    turnWheel(canvas, image, angle);
+                    angle = from + Math.max(0, now - start) * .0004 * wheel.slice();
+                    wheel.draw(angle);
                     window.requestAnimationFrame(frame);
                 }
             }
@@ -332,7 +280,6 @@ function createDrawShow(root, confetti, sound) {
             wheelBox.classList.add('ready');
             spinButton.hidden = false;
             spinButton.focus({ preventScroll: true });
-            turnWheel(canvas, image, 0);
             window.requestAnimationFrame(frame);
         });
     }
@@ -347,14 +294,7 @@ function createDrawShow(root, confetti, sound) {
         return distance / total;
     }
 
-    // O ponteiro fica à direita: a fatia sorteada para no ângulo zero.
-    function spin(image, names, winner, from, duration) {
-        const full = 2 * Math.PI;
-        const slice = full / names.length;
-        const offset = .5 + (Math.random() - .5) * .7;
-        const turns = Math.max(4, Math.round(duration / 1000));
-        const stop = -(winner + offset) * slice;
-        const target = stop + full * Math.ceil((from + turns * full - stop) / full);
+    function spin(names, from, target, duration) {
         const start = performance.now();
         let current = -1;
         let lastTick = 0;
@@ -362,8 +302,8 @@ function createDrawShow(root, confetti, sound) {
             function frame(now) {
                 const progress = Math.min(1, Math.max(0, (now - start) / duration));
                 const angle = from + (target - from) * ease(progress);
-                turnWheel(canvas, image, angle);
-                const index = Math.floor((((-angle % full) + full) % full) / slice) % names.length;
+                wheel.draw(angle);
+                const index = wheel.indexAt(angle);
                 if (index !== current) {
                     current = index;
                     nameLine.textContent = names[index];
@@ -390,13 +330,20 @@ function createDrawShow(root, confetti, sound) {
             }
             const position = people.findIndex((person) => person.index === winner.index);
             const names = people.map((person) => person.name);
-            const image = paintWheel(names);
+            wheel.set(names);
             prize.textContent = draw.winners.length > 1 ? `${winner.prize} · ${turn + 1} de ${draw.winners.length}` : winner.prize;
             nameLine.textContent = '';
             nameLine.classList.remove('won');
             wheelBox.hidden = false;
-            const angle = await waitForSpin(image);
-            await spin(image, names, position, angle, turn === 0 ? 7500 : 6000);
+            // A fatia sorteada para no ângulo zero. A distância é contada em nomes, e não em voltas,
+            // para a roleta não passar rápido demais quando há muita gente.
+            const slice = wheel.slice();
+            const target = -(position + .2 + Math.random() * .6) * slice;
+            const distance = Math.min(80 + Math.random() * 30, names.length * 7);
+            const from = await waitForSpin(target - distance * slice);
+            const stop = target + FULL_TURN * Math.max(0, Math.ceil((from + distance * .6 * slice - target) / FULL_TURN));
+            await spin(names, from, stop, turn === 0 ? 7500 : 6000);
+            wheel.draw(stop, position);
             await wait(350);
             await reveal(names[position], winner.prize);
             await wait(500);
@@ -436,6 +383,7 @@ function createDrawShow(root, confetti, sound) {
 
     // showResult atualiza a tela de trás enquanto a apresentação ainda a cobre.
     return async (draw, showResult) => {
+        root.classList.toggle('with-wheel', draw.mode === 'roleta');
         nameLine.textContent = '';
         nameLine.classList.remove('grand', 'won');
         nameLine.style.fontSize = '';
@@ -489,6 +437,11 @@ if (stage) {
     let seen = Number(stage.dataset.seen);
     let compactChosen = false;
     let idleNames = '';
+    const idle = createWheel(idleWheel.querySelector('canvas'));
+    const title = stage.querySelector('.stage-hero h1');
+    const message = stage.querySelector('[data-stage-message]');
+    const ending = stage.querySelector('[data-stage-end]');
+    const drawShow = stage.querySelector('[data-draw]');
     const bigCode = stage.querySelector('[data-qr-full]');
     const bigCodeOpen = stage.querySelector('[data-qr-open]');
     let bigCodeFullscreen = false;
@@ -542,6 +495,32 @@ if (stage) {
         showCompact();
     });
 
+    // Gira devagar a roleta de exibição, só enquanto ela está na tela.
+    let idleRunning = false;
+    function turnIdle(now) {
+        idleRunning = stage.dataset.view === 'roleta';
+        if (idleRunning) {
+            if (drawShow.hidden) {
+                idle.draw(now * .0004 * idle.slice());
+            }
+            window.requestAnimationFrame(turnIdle);
+        }
+    }
+
+    // Ajusta os textos grandes ao tamanho da tela.
+    function fitScreen() {
+        const { innerWidth: width, innerHeight: height } = window;
+        title.style.fontSize = '';
+        if (stage.dataset.view === 'inicio') {
+            fitText(title, Math.min(width * .16, height * .34), height * .46);
+        } else if (stage.dataset.view === 'mensagem') {
+            fitText(message, Math.min(width * .11, height * .28), height * .6);
+        } else if (stage.dataset.view === 'encerramento') {
+            fitText(ending.querySelector('h2'), Math.min(width * .12, height * .3), height * .5);
+        }
+    }
+    window.addEventListener('resize', fitScreen);
+
     // Mostra a tela escolhida no painel (data.screen, definida em screenData, no PHP).
     function render(data) {
         const view = data.screen;
@@ -549,6 +528,9 @@ if (stage) {
         open.hidden = view !== 'qr';
         closed.hidden = view !== 'espera';
         idleWheel.hidden = view !== 'roleta';
+        message.hidden = view !== 'mensagem';
+        message.textContent = data.message;
+        ending.hidden = view !== 'encerramento';
         result.hidden = view !== 'ganhadores';
         label.hidden = view !== 'ganhadores';
         countLine.hidden = !['qr', 'espera', 'inicio'].includes(view);
@@ -560,23 +542,29 @@ if (stage) {
         const names = data.names.join('\n');
         if (view === 'roleta' && names !== idleNames) {
             idleNames = names;
-            turnWheel(idleWheel.querySelector('canvas'), paintWheel(data.names), 0);
+            idle.set(data.names);
+        }
+        if (view === 'roleta' && !idleRunning) {
+            idleRunning = true;
+            window.requestAnimationFrame(turnIdle);
         }
         const shown = result.children.length;
         if (data.winners.length !== shown) {
             result.replaceChildren(...data.winners.map((winner, index) => {
-                const card = element('li', index >= shown ? 'winner fresh' : 'winner', '');
+                const card = element('li', index >= shown ? `winner fresh prize-${winner.cor}` : `winner prize-${winner.cor}`, '');
                 card.append(element('span', '', winner.brinde), element('strong', '', winner.pessoa));
                 return card;
             }));
             compactChosen = data.winners.length >= 10;
         }
         showCompact();
+        fitScreen();
     }
 
     // Ao trocar de tela, a atual some aos poucos antes de a próxima aparecer.
     async function changeScreen(data) {
-        if (data.screen === stage.dataset.view) {
+        const sameMessage = data.screen !== 'mensagem' || data.message === message.textContent;
+        if (data.screen === stage.dataset.view && sameMessage) {
             render(data);
             return;
         }
@@ -640,5 +628,6 @@ if (stage) {
 
     compactChosen = result.children.length >= 10;
     showCompact();
+    fitScreen();
     updateStage();
 }

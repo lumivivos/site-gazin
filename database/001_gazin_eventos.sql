@@ -88,4 +88,7 @@ ALTER TABLE gazin_eventos_eventos ADD COLUMN IF NOT EXISTS telao_visto_em timest
 -- Tela escolhida pelo organizador para o telão. As opções ficam em SCREENS, em src/draw.php.
 ALTER TABLE gazin_eventos_eventos ADD COLUMN IF NOT EXISTS telao_tela varchar(12) NOT NULL DEFAULT 'auto';
 
+-- Mensagem escrita pelo organizador para aparecer no telão.
+ALTER TABLE gazin_eventos_eventos ADD COLUMN IF NOT EXISTS telao_mensagem varchar(200) NOT NULL DEFAULT '';
+
 COMMIT;

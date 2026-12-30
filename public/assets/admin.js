@@ -127,10 +127,13 @@ async function updateEvent(form, data) {
         if (message?.classList.contains('error') && data.get('acao') === 'salvar_brinde') {
             button.disabled = false;
         } else {
-            // A troca de tela não mexe no resto, para não perder o que já foi preenchido no sorteio.
-            if (data.get('acao') === 'trocar_tela') {
-                document.querySelector('[data-screen-box]').replaceWith(page.querySelector('[data-screen-box]'));
-                section.querySelector('.screen-choice [aria-pressed="true"]')?.focus({ preventScroll: true });
+            // Atualiza a aba Telão sem perder uma mensagem que ainda está sendo escrita.
+            const stagePanel = document.querySelector('#telao');
+            const draft = stagePanel.querySelector('textarea').value;
+            stagePanel.replaceChildren(...page.querySelector('#telao').childNodes);
+            stagePanel.querySelector('textarea').value = draft;
+            if (['trocar_tela', 'mostrar_mensagem'].includes(data.get('acao'))) {
+                stagePanel.querySelector('.screen-choice [aria-pressed="true"]')?.focus({ preventScroll: true });
                 showToast(message);
                 return;
             }
@@ -157,7 +160,7 @@ async function updateEvent(form, data) {
     }
 }
 
-// Abas do evento: Dashboard, Sorteio e Lista de presença.
+// Abas do evento: Dashboard, Sorteio, Telão e Lista de presença.
 function showTab(name) {
     document.querySelectorAll('[data-tab]').forEach((panel) => { panel.hidden = panel.dataset.tab !== name; });
     document.querySelectorAll('.event-tabs a').forEach((link) => {
@@ -191,8 +194,9 @@ window.addEventListener('popstate', () => {
 
 // O sorteio só é liberado com o telão aberto. O servidor confere de novo ao sortear.
 async function checkScreen() {
-    const box = document.querySelector('[data-screen-check]');
-    if (!box || document.querySelector('#sorteio').hidden || document.hidden) {
+    const boxes = [...document.querySelectorAll('[data-screen-check]')];
+    const box = boxes.find((item) => item.offsetParent);
+    if (!box || document.hidden) {
         return;
     }
     try {
@@ -201,11 +205,13 @@ async function checkScreen() {
         if (!box.isConnected || box.classList.contains('open') === open) {
             return;
         }
-        box.classList.toggle('open', open);
-        box.querySelector('[data-screen-text]').textContent = open
-            ? 'Telão aberto'
-            : 'Telão fechado. Abra o telão para usar.';
-        box.querySelector('[data-screen-link]').hidden = open;
+        for (const item of boxes) {
+            item.classList.toggle('open', open);
+            item.querySelector('[data-screen-text]').textContent = open
+                ? 'Telão aberto'
+                : 'Telão fechado. Abra o telão para usar.';
+            item.querySelector('[data-screen-link]').hidden = open;
+        }
         document.querySelectorAll('[data-needs-screen]').forEach((button) => { button.disabled = !open; });
     } catch {
         // Sem resposta agora: mantém a situação e tenta na próxima consulta.
@@ -273,7 +279,7 @@ document.addEventListener('submit', async (event) => {
         event.preventDefault();
         const filters = new URLSearchParams([...data].filter(([, value]) => value !== ''));
         updateList(new URL(`./?${filters}`, window.location.href).href);
-    } else if (['salvar_brinde', 'remover_brinde', 'encerrar', 'reabrir', 'sortear_brinde', 'sortear', 'finalizar', 'trocar_tela'].includes(data.get('acao'))) {
+    } else if (['salvar_brinde', 'remover_brinde', 'encerrar', 'reabrir', 'sortear_brinde', 'sortear', 'finalizar', 'trocar_tela', 'mostrar_mensagem'].includes(data.get('acao'))) {
         event.preventDefault();
         updateEvent(form, data);
     }

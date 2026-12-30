@@ -15,7 +15,7 @@ function pageScripts(string $class): array
     return ['qrcode.js', 'app.js', ...match (explode(' ', $class)[0]) {
         'visitor' => ['attendance.js'],
         'admin' => ['attendance.js', 'admin.js', 'new-event.js'],
-        'stage' => ['stage.js'],
+        'stage' => ['wheel.js', 'stage.js'],
         default => [],
     }];
 }

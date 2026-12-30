@@ -24,6 +24,7 @@ Atualizado em 30/12/2026. Tudo o que foi pedido funciona no ambiente local. Falt
 - [ ] Colocar o logo oficial. O atual é genérico, feito em CSS (`brand()` em `src/views.php`).
 - [ ] Confirmar com o responsável pela LGPD quem acessa e por quanto tempo guardar CPF e assinatura.
 - [ ] Confirmar se o CSV precisa ter CPF. Hoje sai só nome, departamento e horário.
+- [ ] Testar muitos envios de presença ao mesmo tempo no servidor definitivo. No ambiente local, o navegador de teste perdeu a conexão duas vezes durante o envio ("Failed to fetch"), sem erro no servidor. A causa não foi encontrada e 7.500 envios de teste depois disso não falharam.
 
 Na hospedagem, confira o bloqueio de login: ele usa `REMOTE_ADDR`, e atrás de um proxy todos podem parecer o mesmo endereço.
 
@@ -58,12 +59,14 @@ PHP 8.2+ sem framework, PostgreSQL, JavaScript e CSS puros. Não há etapa de bu
 | `src/stage-view.php` | HTML do telão |
 | `src/admin-view.php` | Painel: menu, novo evento, Dashboard e lista |
 | `src/admin-draw-view.php` | Aba Sorteio |
+| `src/admin-stage-view.php` | Aba Telão: escolha da tela e mensagem |
 | `src/departamentos.php` | Lista do botão "Adicionar todos" |
 | `public/assets/app.js` | Comum a todas as páginas |
 | `public/assets/attendance.js` | CPF e assinatura |
 | `public/assets/admin.js` | Modal, avisos, abas e atualização sem recarregar |
 | `public/assets/new-event.js` | Calendário e departamentos |
-| `public/assets/stage.js` | Roleta, suspense, som e confete |
+| `public/assets/stage.js` | Telão: troca de telas, suspense, som e confete |
+| `public/assets/wheel.js` | Desenho da roleta |
 | `public/assets/app.css` | Todo o visual, dividido em seções comentadas |
 | `database/001_gazin_eventos.sql` | Tabelas. Pode ser executado de novo sem perder dados |
 
@@ -79,7 +82,11 @@ PHP 8.2+ sem framework, PostgreSQL, JavaScript e CSS puros. Não há etapa de bu
 
 **Roleta:** o ganhador já está gravado, mas a roleta só gira quando alguém clica nela ou em "Girar a roleta", no telão. Com vários ganhadores, é um clique para cada. Durante a apresentação, `stage.js` põe `&lote=N` na URL: se a página for atualizada, o sorteio é apresentado de novo em vez de ser pulado. A tela só volta aos ganhadores quando `throwConfetti()` termina, ou seja, quando a última peça sai da tela.
 
-**Tela do telão:** o organizador escolhe na aba Sorteio (`telao_tela` no evento; opções em `SCREENS`, em `src/draw.php`). `screenData()` devolve em `screen` a tela que vale agora; se a escolhida não estiver disponível, usa a automática. Todo sorteio volta a escolha para `auto`. Para criar outra tela, inclua em `SCREENS` e `screenAvailable()`, no HTML de `stage-view.php` e em `render()`, no `stage.js`.
+**Tela do telão:** o organizador escolhe na aba Telão (`telao_tela` e `telao_mensagem` no evento; opções em `SCREENS`, em `src/draw.php`). `currentScreen()` decide a tela que vale agora. Quando a escolhida não está disponível, ou o valor é `auto`, o telão acompanha o evento: QR Code, espera e ganhadores. Todo sorteio volta o valor para `auto`, que é interno e não aparece no painel. Para criar outra tela, inclua em `SCREENS` e `screenAvailable()`, no HTML de `stage-view.php` e em `render()`, no `stage.js`.
+
+**Desenho da roleta:** `wheel.js` calcula o raio para o maior nome caber na fatia. Com muitos nomes, a roleta cresce e passa das bordas da tela em vez de diminuir a letra. O giro é medido em nomes, não em voltas, para não ficar rápido demais.
+
+**Cor dos ganhadores:** cada brinde tem uma de 6 cores (`cor`, em `winners()`; classes `prize-1` a `prize-5` no CSS, e a 0 é a padrão). A partir do sétimo brinde as cores se repetem.
 
 **Telão obrigatório:** `stage.js` avisa o servidor a cada 5 segundos e ao fechar a página (`telao_visto_em` no evento). Sem aviso nos últimos 70 segundos, `updateEvent()` recusa sortear e o painel bloqueia os botões. Se o telão cair sem avisar (queda de rede ou energia), a liberação pode demorar esses 70 segundos para ser retirada. **Finalizar sorteio** não exige telão.
 
@@ -108,11 +115,12 @@ O projeto já tinha formulário, assinatura, painel, sorteio de todos os brindes
 - **Ambiente:** `compose.yaml` com PHP e PostgreSQL, `.env.example` e instruções no README.
 - **Visual:** cores da Gazin, tela inicial, página do QR Code e formulário novos.
 - **Novo evento:** tela centralizada, calendário próprio, departamentos por vírgula, ponto, ponto e vírgula ou linha, "Adicionar todos" e "Remover todos".
-- **Painel:** abas Dashboard, Sorteio e Lista de presença; modal de confirmação; avisos temporários no canto; ações e filtros sem recarregar.
+- **Painel:** abas Dashboard, Sorteio, Telão e Lista de presença; modal de confirmação; avisos temporários no canto; ações e filtros sem recarregar.
 - **Sorteio:** escolha do brinde e da quantidade, modos roleta e suspense, som, confete e nome grande. O banco ganhou as colunas `lote` e `modo`.
 - **Verificação do telão:** só é possível sortear com o telão do evento aberto. O banco ganhou a coluna `telao_visto_em`.
 - **Roleta manual e transições:** botão "Girar a roleta" no telão, anúncio do brinde antes da roleta e telas que mudam aos poucos. Os ganhadores só voltam quando o confete acaba.
-- **Escolha da tela:** botões "Mostrar no telão" no painel. O banco ganhou a coluna `telao_tela`.
+- **Aba Telão:** escolha da tela, mensagem escrita pelo organizador e tela de encerramento. O banco ganhou as colunas `telao_tela` e `telao_mensagem`.
+- **Roleta e ganhadores:** roleta legível com centenas de nomes, e cards numerados com uma cor por brinde.
 - **Telão e cartaz:** QR Code maior, com opção de ampliar em tela cheia. Cartaz A4 só com o essencial.
 - **Texto do checkbox:** trocado para "Eu concordo que estou presente no evento...", como no pedido.
 - **Código:** separado em arquivos por assunto e comentado.

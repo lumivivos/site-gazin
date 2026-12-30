@@ -2,7 +2,7 @@
 declare(strict_types=1);
 
 // Entrada única do site. O parâmetro da URL escolhe a página: ?telao, ?presenca, ?participar ou as do painel.
-foreach (['bootstrap', 'actions', 'attendance', 'draw', 'views', 'stage-view', 'admin-view', 'admin-draw-view'] as $file) {
+foreach (['bootstrap', 'actions', 'attendance', 'draw', 'views', 'stage-view', 'admin-view', 'admin-draw-view', 'admin-stage-view'] as $file) {
     require dirname(__DIR__) . '/src/' . $file . '.php';
 }
 
@@ -121,7 +121,7 @@ try {
         return;
     }
 
-    // Consultado pela aba Sorteio para liberar ou bloquear os botões.
+    // Consultado pelas abas Sorteio e Telão para liberar ou bloquear os botões.
     if (isset($_GET['telao_aberto'])) {
         $event = eventByCode(input($_GET, 'evento'));
         header('Content-Type: application/json; charset=utf-8');
@@ -173,8 +173,10 @@ try {
                 throw new DomainException('Selecione um evento para continuar.');
             }
             notice(updateEvent($event, $action));
-            if (in_array($action, ['salvar_brinde', 'remover_brinde', 'sortear_brinde', 'sortear', 'finalizar', 'trocar_tela'], true)) {
+            if (in_array($action, ['salvar_brinde', 'remover_brinde', 'sortear_brinde', 'sortear', 'finalizar'], true)) {
                 $target = linkTo(['evento' => $event['codigo'], 'aba' => 'sorteio']);
+            } elseif (in_array($action, ['trocar_tela', 'mostrar_mensagem'], true)) {
+                $target = linkTo(['evento' => $event['codigo'], 'aba' => 'telao']);
             }
         } catch (DomainException $failure) {
             notice($failure->getMessage(), true);

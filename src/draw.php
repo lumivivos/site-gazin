@@ -19,11 +19,12 @@ function eventPrizes(int $id): array
     )->fetchAll();
 }
 
-/** Ganhadores na ordem do sorteio, sem os suplentes (resultados sem brinde). */
+/** Ganhadores na ordem do sorteio, sem os suplentes (resultados sem brinde). "cor" escolhe a classe prize-0 a prize-5 do CSS. */
 function winners(int $id, ?int $lastDraw = null): array
 {
     return query(
-        'SELECT p.nome AS pessoa, b.nome AS brinde
+        'SELECT p.nome AS pessoa, b.nome AS brinde,
+                (SELECT count(*) FROM gazin_eventos_brindes x WHERE x.evento_id = b.evento_id AND x.id < b.id) % 6 AS cor
            FROM gazin_eventos_resultados r
            JOIN gazin_eventos_presencas p ON p.evento_id = r.evento_id AND p.id = r.presenca_id
            JOIN gazin_eventos_brindes b ON b.evento_id = r.evento_id AND b.id = r.brinde_id
@@ -143,36 +144,66 @@ function lastDraw(int $eventId): int
     )->fetchColumn();
 }
 
-/** Telas que o organizador pode escolher para o telão. */
+/** Telas do telão: nome, descrição e, quando a tela não está disponível, o motivo. */
 const SCREENS = [
-    'auto' => 'Automático',
-    'inicio' => 'Abertura',
-    'qr' => 'QR Code',
-    'roleta' => 'Roleta',
-    'ganhadores' => 'Ganhadores',
+    'inicio' => ['Abertura', 'Nome do evento e total de presenças', ''],
+    'qr' => ['QR Code', 'Para registrar presença', 'Só com a lista aberta'],
+    'espera' => ['Espera', 'Aviso de que o sorteio vai começar', 'Só com a lista encerrada, antes de finalizar'],
+    'roleta' => ['Roleta', 'Nomes de quem concorre, só para exibir', 'Só com a lista encerrada e o sorteio em aberto'],
+    'ganhadores' => ['Ganhadores', 'Quem já ganhou e qual brinde', 'Depois do primeiro sorteio'],
+    'mensagem' => ['Mensagem', 'O texto que você escreveu', 'Escreva a mensagem abaixo'],
+    'encerramento' => ['Encerramento', 'Agradecimento pela participação', ''],
 ];
 
 /** Diz se a tela faz sentido agora: não há QR Code com a lista encerrada, nem ganhadores antes do sorteio. */
-function screenAvailable(string $screen, string $state, int $people, int $winners): bool
+function screenAvailable(string $screen, array $event, int $people, int $winners): bool
 {
+    $state = eventState($event);
     return match ($screen) {
-        'auto', 'inicio' => true,
+        'inicio', 'encerramento' => true,
         'qr' => $state === 'open',
+        'espera' => $state === 'closed',
         'roleta' => $state === 'closed' && $people > $winners,
         'ganhadores' => $winners > 0,
+        'mensagem' => $event['telao_mensagem'] !== '',
         default => false,
     };
 }
 
-/** Salva a tela escolhida. O telão troca na próxima consulta. */
-function chooseScreen(int $eventId, string $state): string
+/**
+ * Tela que o telão mostra agora. Sem uma escolha válida do organizador (telao_tela = 'auto'),
+ * acompanha o evento: QR Code, espera e ganhadores.
+ */
+function currentScreen(array $event, int $people, int $winners): string
 {
+    if (screenAvailable($event['telao_tela'], $event, $people, $winners)) {
+        return $event['telao_tela'];
+    }
+    return eventState($event) === 'open' ? 'qr' : ($winners > 0 ? 'ganhadores' : 'espera');
+}
+
+/** Salva a tela escolhida. O telão troca na próxima consulta. */
+function chooseScreen(array $event): string
+{
+    $id = (int) $event['id'];
     $screen = input($_POST, 'tela');
-    if (!screenAvailable($screen, $state, attendanceCount($eventId), count(winners($eventId)))) {
+    if (!screenAvailable($screen, $event, attendanceCount($id), count(winners($id)))) {
         throw new DomainException('Esta tela não está disponível agora.');
     }
-    setScreen($eventId, $screen);
-    return 'Tela do telão: ' . SCREENS[$screen] . '.';
+    setScreen($id, $screen);
+    return 'No telão: ' . SCREENS[$screen][0] . '.';
+}
+
+/** Salva a mensagem do organizador e já a coloca no telão. */
+function showMessage(int $eventId): string
+{
+    $message = str_replace("\r\n", "\n", input($_POST, 'mensagem'));
+    if (!textLength($message, 1, 200)) {
+        throw new DomainException('Escreva uma mensagem de até 200 caracteres.');
+    }
+    query('UPDATE gazin_eventos_eventos SET telao_mensagem = ? WHERE id = ?', [$message, $eventId]);
+    setScreen($eventId, 'mensagem');
+    return 'Mensagem enviada ao telão.';
 }
 
 function setScreen(int $eventId, string $screen): void
@@ -192,16 +223,13 @@ function screenData(array $event, int $seen, bool $revealNext = true): array
           WHERE evento_id = ? AND brinde_id IS NOT NULL AND lote > ? ORDER BY lote LIMIT 1',
         [$id, $seen]
     )->fetch();
-    $state = eventState($event);
     $count = attendanceCount($id);
     $winners = winners($id, $next ? ($revealNext ? (int) $next['lote'] : $seen) : null);
-    $screen = $event['telao_tela'];
-    if ($screen === 'auto' || !screenAvailable($screen, $state, $count, count($winners))) {
-        $screen = $state === 'open' ? 'qr' : ($winners ? 'ganhadores' : 'espera');
-    }
+    $screen = currentScreen($event, $count, count($winners));
     return [
-        'state' => $state,
+        'state' => eventState($event),
         'screen' => $screen,
+        'message' => $event['telao_mensagem'],
         'count' => $count,
         'winners' => $winners,
         'names' => $screen === 'roleta' ? array_column(peopleInDraw($id, $seen + 1), 'nome') : [],

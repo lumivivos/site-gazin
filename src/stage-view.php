@@ -8,7 +8,7 @@ function winnerCards(array $winners): void
 {
     foreach ($winners as $winner) {
         ?>
-        <li class="winner"><span><?= e($winner['brinde']) ?></span><strong><?= e($winner['pessoa']) ?></strong></li>
+        <li class="winner prize-<?= e($winner['cor']) ?>"><span><?= e($winner['brinde']) ?></span><strong><?= e($winner['pessoa']) ?></strong></li>
         <?php
     }
 }
@@ -47,9 +47,13 @@ function screenPage(array $event, array $data, int $seen): void
             </div>
         </div>
         <div class="stage-closed" data-stage-closed <?= $screen === 'espera' ? '' : 'hidden' ?>>
-            <h2>Lista de presença encerrada</h2><p>O sorteio vai começar.</p>
+            <h2>O sorteio já vai começar</h2><p>A lista de presença está encerrada.</p>
         </div>
-        <div class="wheel stage-wheel" data-stage-wheel <?= $screen === 'roleta' ? '' : 'hidden' ?>><canvas width="1400" height="1400" role="img" aria-label="Roleta com os nomes dos participantes"></canvas><i aria-hidden="true"></i></div>
+        <div class="stage-wheel" data-stage-wheel <?= $screen === 'roleta' ? '' : 'hidden' ?>><canvas role="img" aria-label="Roleta com os nomes dos participantes"></canvas></div>
+        <p class="stage-message" data-stage-message <?= $screen === 'mensagem' ? '' : 'hidden' ?>><?= e($data['message']) ?></p>
+        <div class="stage-end" data-stage-end <?= $screen === 'encerramento' ? '' : 'hidden' ?>>
+            <h2>Obrigado pela participação!</h2><p>Até o próximo evento.</p>
+        </div>
         <p class="stage-count" data-stage-count-wrap <?= in_array($screen, ['qr', 'espera', 'inicio'], true) ? '' : 'hidden' ?>><strong data-stage-count><?= e($data['count']) ?></strong> presenças registradas</p>
         <ul class="winners-grid" data-stage-winners aria-label="Ganhadores" <?= $showWinners ? '' : 'hidden' ?>><?php winnerCards($data['winners']); ?></ul>
         <p class="stage-poll-error" data-stage-error hidden>Reconectando ao painel…</p>
@@ -63,7 +67,7 @@ function screenPage(array $event, array $data, int $seen): void
             <div class="draw-intro" data-draw-intro hidden><p>Vamos sortear</p><strong data-draw-intro-prize></strong></div>
             <div class="draw-body" data-draw-body hidden>
                 <p class="draw-prize" data-draw-prize></p>
-                <div class="wheel" data-draw-wheel hidden><canvas width="1400" height="1400" aria-hidden="true"></canvas><i aria-hidden="true"></i></div>
+                <div class="wheel" data-draw-wheel hidden><canvas aria-hidden="true"></canvas></div>
                 <p class="draw-count" data-draw-count aria-hidden="true" hidden></p>
                 <div class="draw-foot">
                     <p class="draw-name" data-draw-name></p>

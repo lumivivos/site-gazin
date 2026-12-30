@@ -108,9 +108,13 @@ function updateEvent(array $event, string $action): string
 {
     return transaction(static function () use ($event, $action): string {
         $id = (int) $event['id'];
-        $state = eventState(lockEvent($id));
+        $event = lockEvent($id);
+        $state = eventState($event);
         if ($action === 'trocar_tela') {
-            return chooseScreen($id, $state);
+            return chooseScreen($event);
+        }
+        if ($action === 'mostrar_mensagem') {
+            return showMessage($id);
         }
         if ($state === 'drawn') {
             if (in_array($action, ['sortear', 'finalizar'], true)) {
@@ -137,7 +141,7 @@ function updateEvent(array $event, string $action): string
                 if ($action !== 'finalizar' && !screenIsOpen($id)) {
                     throw new DomainException('Abra o telão deste evento antes de sortear.');
                 }
-                // Depois do sorteio, o telão volta a mostrar os ganhadores.
+                // Depois do sorteio, o telão mostra os ganhadores.
                 setScreen($id, 'auto');
                 if ($action === 'sortear_brinde') {
                     return drawPrize($id);

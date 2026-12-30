@@ -17,38 +17,6 @@ function prizeForm(?array $prize = null): void
     <?php
 }
 
-/**
- * Situação do telão e escolha da tela. admin.js consulta o endereço em data-screen-check
- * e atualiza os botões com data-needs-screen.
- */
-function screenBox(array $event, string $screen, bool $open, int $people, int $winners): void
-{
-    $state = eventState($event);
-    $chosen = $event['telao_tela'];
-    if (!screenAvailable($chosen, $state, $people, $winners)) {
-        $chosen = 'auto';
-    }
-    ?>
-    <div class="screen-box" data-screen-box>
-        <div class="screen-status<?= $open ? ' open' : '' ?>" data-screen-check="<?= e(linkTo(['evento' => $event['codigo'], 'telao_aberto' => '1'])) ?>">
-            <p role="status" data-screen-text><?= $open ? 'Telão aberto' : 'Telão fechado. Abra o telão para usar.' ?></p>
-            <a class="button primary compact" href="<?= e($screen) ?>" target="_blank" rel="noopener" data-screen-link <?= $open ? 'hidden' : '' ?>>Abrir telão <span aria-hidden="true">↗</span></a>
-        </div>
-        <form method="post" class="screen-choice" aria-label="Tela do telão">
-            <?php csrfField(); ?>
-            <input type="hidden" name="acao" value="trocar_tela">
-            <strong>Mostrar no telão</strong>
-            <div>
-                <?php foreach (SCREENS as $key => $label): ?>
-                    <button name="tela" value="<?= e($key) ?>" type="submit" aria-pressed="<?= $key === $chosen ? 'true' : 'false' ?>" <?= screenAvailable($key, $state, $people, $winners) ? '' : 'disabled' ?>><?= e($label) ?></button>
-                <?php endforeach; ?>
-            </div>
-            <p class="help">Automático acompanha o evento: QR Code, espera e ganhadores. Se um sorteio estiver na tela, a troca acontece quando ele terminar.</p>
-        </form>
-    </div>
-    <?php
-}
-
 function drawForm(array $prizes, bool $screenOpen): void
 {
     ?>
@@ -161,7 +129,7 @@ function adminDraw(array $event, array $prizes, int $people, bool $visible): voi
     ?>
     <section class="panel" id="sorteio" data-tab="sorteio" <?= $visible ? '' : 'hidden' ?>>
         <div class="panel-heading"><h2>Sorteio</h2><p>Uma chance por participante. Cada pessoa pode ganhar um brinde.</p></div>
-        <?php screenBox($event, $screen, $screenOpen, $people, $drawn); ?>
+        <?php if ($state === 'closed') { screenStatus($event); } ?>
         <?php if ($state !== 'drawn'): ?>
             <div class="draw-layout">
                 <div class="draw-main">
