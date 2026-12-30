@@ -91,6 +91,7 @@ function keepDrawChoice(section, choice) {
     limitUnits(select);
 }
 
+// Limita a quantidade ao que resta do brinde e, na roleta, a 10 por vez (mesma regra de drawPrize(), em src/draw.php).
 function limitUnits(select) {
     const units = select.form.elements.unidades;
     const left = Number(select.selectedOptions[0].dataset.units);
@@ -112,6 +113,13 @@ document.addEventListener('change', (event) => {
     }
 });
 
+// Ações que atualizam a tela sem recarregar (veja updateEvent() em src/actions.php). As outras abrem a página de novo.
+const LIVE_ACTIONS = [
+    'encerrar', 'reabrir',
+    'salvar_brinde', 'remover_brinde', 'sortear_brinde', 'sortear', 'finalizar',
+    'trocar_tela', 'mostrar_mensagem',
+];
+
 // Ações em andamento. Enquanto houver uma, a atualização automática espera.
 let runningActions = 0;
 
@@ -121,6 +129,7 @@ async function updateEvent(form, data) {
     const fromDraw = section.contains(form);
     const top = section.getBoundingClientRect().top;
     const button = form.querySelector('button');
+    const action = data.get('acao');
     let message;
     button.disabled = true;
     runningActions++;
@@ -132,7 +141,7 @@ async function updateEvent(form, data) {
             return;
         }
         message = page.querySelector('.admin-main > .notice');
-        if (message?.classList.contains('error') && data.get('acao') === 'salvar_brinde') {
+        if (message?.classList.contains('error') && action === 'salvar_brinde') {
             button.disabled = false;
         } else {
             // Atualiza a aba Telão sem perder uma mensagem que ainda está sendo escrita.
@@ -140,18 +149,18 @@ async function updateEvent(form, data) {
             const draft = stagePanel.querySelector('textarea').value;
             stagePanel.replaceChildren(...page.querySelector('#telao').childNodes);
             stagePanel.querySelector('textarea').value = draft;
-            if (['trocar_tela', 'mostrar_mensagem'].includes(data.get('acao'))) {
+            if (['trocar_tela', 'mostrar_mensagem'].includes(action)) {
                 stagePanel.querySelector('.screen-choice [aria-pressed="true"]')?.focus({ preventScroll: true });
                 showToast(message);
                 return;
             }
-            const choice = data.get('acao') === 'sortear_brinde' ? data : null;
+            const choice = action === 'sortear_brinde' ? data : null;
             section.replaceChildren(...page.querySelector('#sorteio').childNodes);
             for (const part of ['.event-heading', '.metrics', '.next-step']) {
                 document.querySelector(part).replaceWith(page.querySelector(part));
             }
             keepDrawChoice(section, choice);
-            if (data.get('acao') === 'salvar_brinde' && !data.has('brinde_id')) {
+            if (action === 'salvar_brinde' && !data.has('brinde_id')) {
                 section.querySelector('[name="brinde"]')?.focus({ preventScroll: true });
             }
         }
@@ -182,6 +191,7 @@ function showTab(name) {
     });
 }
 
+// Clique comum. Com Ctrl, Shift ou o botão do meio, o navegador abre em outra aba, como sempre.
 function plainClick(event) {
     return event.button === 0 && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey;
 }
@@ -253,6 +263,7 @@ async function refreshAttendance() {
     return true;
 }
 
+// Consulta o servidor a cada 2 segundos: situação do telão e presenças novas.
 let checking = false;
 async function checkEvent() {
     const tabs = document.querySelector('[data-event-check]');
@@ -337,7 +348,7 @@ document.addEventListener('submit', async (event) => {
         event.preventDefault();
         const filters = new URLSearchParams([...data].filter(([, value]) => value !== ''));
         updateList(new URL(`./?${filters}`, window.location.href).href);
-    } else if (['salvar_brinde', 'remover_brinde', 'encerrar', 'reabrir', 'sortear_brinde', 'sortear', 'finalizar', 'trocar_tela', 'mostrar_mensagem'].includes(data.get('acao'))) {
+    } else if (LIVE_ACTIONS.includes(data.get('acao'))) {
         event.preventDefault();
         updateEvent(form, data);
     }

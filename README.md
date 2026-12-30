@@ -57,7 +57,7 @@ php -d "extension_dir=$phpExt" -d extension=pdo_pgsql -S 127.0.0.1:8000 -t publi
 
 ## Usar no evento
 
-O painel de cada evento tem três abas: **Dashboard** (próximo passo, números e QR Code), **Sorteio** e **Lista de presença**.
+O painel de cada evento tem quatro abas: **Dashboard** (próximo passo, números e QR Code), **Sorteio**, **Telão** e **Lista de presença**. As presenças novas aparecem sozinhas, sem recarregar a página.
 
 1. Crie o evento com nome, data e departamentos. Copie o link ou imprima o cartaz pelo painel.
 2. Abra o telão para exibir o QR Code e acompanhar o total de presenças. O QR leva à página do evento. Ao tocar em **Registrar presença**, o funcionário abre o formulário e pode assinar com dedo, mouse ou trackpad.
@@ -66,7 +66,7 @@ O painel de cada evento tem três abas: **Dashboard** (próximo passo, números 
 4. Volte ao painel ou ao telão para consultar o resultado salvo. A ficha no painel administrativo mostra o CPF, a assinatura e o texto aceito pelo participante.
 5. Para remover um evento, clique em **Excluir evento** no fim do painel desse evento e confirme. O painel apaga a lista de presença, os brindes e os resultados vinculados.
 
-Na lista de presença, busque por nome ou filtre por departamento. **Exportar CSV** baixa todos os registros correspondentes aos filtros, com nome, departamento e horário, em um formato que abre no Excel.
+Na lista de presença, busque por nome, filtre por departamento e ordene por horário de registro ou em ordem alfabética. São 18 pessoas por página. **Exportar CSV** baixa todos os registros correspondentes aos filtros, na ordem escolhida, com nome, departamento e horário, em um formato que abre no Excel.
 
 Na criação do evento, os departamentos podem ser separados por vírgula, ponto, ponto e vírgula ou quebra de linha. O botão **Adicionar todos** usa a lista de [src/departamentos.php](src/departamentos.php), que é provisória, somada aos departamentos de eventos anteriores.
 

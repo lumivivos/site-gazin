@@ -3,6 +3,16 @@ declare(strict_types=1);
 
 // Registro, busca e exportação das presenças.
 
+/** Pessoas por página na lista do painel. */
+const ATTENDANCE_PAGE = 18;
+
+/** Ordens da lista. A primeira é a padrão. */
+const ATTENDANCE_ORDERS = [
+    'recentes' => 'Registro: mais recentes',
+    'registro' => 'Registro: mais antigos',
+    'nome' => 'Ordem alfabética',
+];
+
 function eventDepartments(int $eventId): array
 {
     return query(
@@ -27,19 +37,11 @@ function attendanceVersion(int $eventId): string
     )->fetch(PDO::FETCH_NUM));
 }
 
-const ATTENDANCE_PAGE = 18;
-
-/** Ordens da lista. A primeira é a padrão. */
-const ATTENDANCE_ORDERS = [
-    'recentes' => 'Registro: mais recentes',
-    'registro' => 'Registro: mais antigos',
-    'nome' => 'Ordem alfabética',
-];
-
+/** Filtros válidos da URL. Os inválidos são ignorados. */
 function attendanceFilters(array $source): array
 {
     $name = input($source, 'busca');
-    $department = filter_var(input($source, 'departamento'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+    $department = positiveInt($source, 'departamento');
     $filters = [];
     if (textLength($name, 1, 140)) {
         $filters['busca'] = $name;
@@ -94,6 +96,13 @@ function csvText(string $value): string
     return preg_match('/\A(?:[\t\r\n]|[\p{Z}\x00-\x20]*[=+\-@＝＋－＠])/u', $value) ? "'" . $value : $value;
 }
 
+/** Texto da contagem, usado no painel e no telão. stage.js repete a regra ao atualizar o número. */
+function attendanceLabel(int $people): string
+{
+    return $people === 1 ? 'presença registrada' : 'presenças registradas';
+}
+
+/** Baixa a lista em CSV, com os filtros e a ordem da tela. */
 function exportAttendance(array $event, array $filters, string $order): void
 {
     $sort = attendanceSort($order);
@@ -108,13 +117,14 @@ function exportAttendance(array $event, array $filters, string $order): void
     $output = fopen('php://output', 'w');
     header('Content-Type: text/csv; charset=utf-8');
     header('Content-Disposition: attachment; filename="presencas-' . $event['data_evento'] . '.csv"');
+    // Marca de UTF-8, para o Excel mostrar os acentos.
     fwrite($output, "\xEF\xBB\xBF");
     fputcsv($output, ['Nome', 'Departamento', 'Registrado em'], ';', '"', '');
     while ($record = $records->fetch()) {
         fputcsv($output, [
             csvText($record['nome']),
             csvText($record['departamento']),
-            (new DateTimeImmutable($record['registrado_em']))->format('d/m/Y H:i:s'),
+            formatDate($record['registrado_em'], 'd/m/Y H:i:s'),
         ], ';', '"', '');
     }
     fclose($output);
@@ -178,7 +188,7 @@ function registerAttendance(array $event): void
     }
     $name = input($_POST, 'nome');
     $cpf = preg_replace('/[.\-\s]/', '', input($_POST, 'cpf'));
-    $department = filter_var(input($_POST, 'departamento'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+    $department = positiveInt($_POST, 'departamento');
     $signature = signatureJson(input($_POST, 'assinatura'));
     if (!textLength($name, 2, 140)) {
         throw new DomainException('Informe o seu nome completo.');

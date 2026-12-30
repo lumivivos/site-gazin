@@ -54,10 +54,13 @@ PHP 8.2+ sem framework, PostgreSQL, JavaScript e CSS puros. Não há etapa de bu
 | `src/bootstrap.php` | Configuração, banco, sessão e funções básicas |
 | `src/actions.php` | Login, criar, alterar e excluir evento |
 | `src/attendance.php` | Validar, gravar, filtrar e exportar presenças |
-| `src/draw.php` | Regras do sorteio e dados do telão |
+| `src/draw.php` | Regras do sorteio |
+| `src/stage.php` | Telas do telão, dados que ele consulta e aviso de que está aberto |
 | `src/views.php` | Páginas públicas, login, cartaz e cabeçalho do HTML |
 | `src/stage-view.php` | HTML do telão |
-| `src/admin-view.php` | Painel: menu, novo evento, Dashboard e lista |
+| `src/admin-view.php` | Painel: menu, topo do evento e Dashboard |
+| `src/admin-new-event-view.php` | Tela de novo evento e de duplicar |
+| `src/admin-attendance-view.php` | Aba Lista de presença |
 | `src/admin-draw-view.php` | Aba Sorteio |
 | `src/admin-stage-view.php` | Aba Telão: escolha da tela e mensagem |
 | `src/departamentos.php` | Lista do botão "Adicionar todos" |
@@ -65,9 +68,13 @@ PHP 8.2+ sem framework, PostgreSQL, JavaScript e CSS puros. Não há etapa de bu
 | `public/assets/attendance.js` | CPF e assinatura |
 | `public/assets/admin.js` | Modal, avisos, abas e atualização sem recarregar |
 | `public/assets/new-event.js` | Calendário e departamentos |
-| `public/assets/stage.js` | Telão: troca de telas, suspense, som e confete |
+| `public/assets/stage.js` | Telão: consulta ao servidor e troca de telas |
+| `public/assets/stage-draw.js` | Telão: apresentação do sorteio (roleta e suspense) |
+| `public/assets/stage-effects.js` | Telão: som, confete e tamanho das letras |
 | `public/assets/wheel.js` | Desenho da roleta |
 | `public/assets/app.css` | Todo o visual, dividido em seções comentadas |
+| `public/assets/qrcode.js` | Biblioteca pronta que gera o QR Code. Não altere |
+| `bin/setup.php` | Instalação: tabelas e acesso ao painel |
 | `database/001_gazin_eventos.sql` | Tabelas. Pode ser executado de novo sem perder dados |
 
 `pageScripts()`, em `src/views.php`, define quais scripts cada página carrega.
@@ -82,7 +89,7 @@ PHP 8.2+ sem framework, PostgreSQL, JavaScript e CSS puros. Não há etapa de bu
 
 **Roleta:** o ganhador já está gravado, mas a roleta só gira quando alguém clica nela ou em "Girar a roleta", no telão. Com vários ganhadores, é um clique para cada. Durante a apresentação, `stage.js` põe `&lote=N` na URL: se a página for atualizada, o sorteio é apresentado de novo em vez de ser pulado. A tela só volta aos ganhadores quando `throwConfetti()` termina, ou seja, quando a última peça sai da tela.
 
-**Tela do telão:** o organizador escolhe na aba Telão (`telao_tela` e `telao_mensagem` no evento; opções em `SCREENS`, em `src/draw.php`). `currentScreen()` decide a tela que vale agora. Quando a escolhida não está disponível, ou o valor é `auto`, o telão acompanha o evento: QR Code, espera e ganhadores. Todo sorteio volta o valor para `auto`, que é interno e não aparece no painel. Para criar outra tela, inclua em `SCREENS` e `screenAvailable()`, no HTML de `stage-view.php` e em `render()`, no `stage.js`.
+**Tela do telão:** o organizador escolhe na aba Telão (`telao_tela` e `telao_mensagem` no evento; opções em `SCREENS`, em `src/stage.php`). `currentScreen()` decide a tela que vale agora. Quando a escolhida não está disponível, ou o valor é `auto`, o telão acompanha o evento: QR Code, espera e ganhadores. Todo sorteio volta o valor para `auto`, que é interno e não aparece no painel. Para criar outra tela, inclua em `SCREENS` e `screenAvailable()`, em `src/stage.php`, no HTML de `stage-view.php` e em `render()`, no `stage.js`.
 
 **Lista de presença:** 18 pessoas por página (`ATTENDANCE_PAGE`). As ordens ficam em `ATTENDANCE_ORDERS`, em `src/attendance.php`, e valem também para o CSV.
 
@@ -105,8 +112,14 @@ PHP 8.2+ sem framework, PostgreSQL, JavaScript e CSS puros. Não há etapa de bu
 - Passe valores ao SQL sempre por `query($sql, [$valores])`.
 - Todo formulário do painel precisa de `csrfField()`. Ação perigosa precisa de `confirmation()`.
 - Mudança no banco: acrescente ao fim do SQL um comando que possa rodar duas vezes (`ADD COLUMN IF NOT EXISTS`) e avise que é preciso rodar `setup.php schema`.
-- A separação de departamentos existe em dois lugares e deve ser igual: `splitDepartments()` no PHP e `separator` em `new-event.js`.
-- Cores: use a paleta do Move Car (`@gazin/design-system`). Azul principal `#0B109F`, azul escuro `#070A5F`, azul claro `#D1D6FF`, fundo `#F4F4F7`.
+- Algumas regras existem no PHP e no JavaScript e devem ser iguais:
+  - separação de departamentos: `splitDepartments()` e `separator`, em `new-event.js`;
+  - cards dos ganhadores: `winnerCards()` e `render()`, em `stage.js`;
+  - textos do telão (contagem, título e situação): `attendanceLabel()`, `screenPage()` e `screenStatus()`, com `render()`, em `stage.js`, e `showScreenStatus()`, em `admin.js`;
+  - limite de 10 unidades na roleta: `drawPrize()` e `limitUnits()`, em `admin.js`.
+- Ação nova do painel: trate em `updateEvent()`, no PHP, diga a aba dela no `match` de `public/index.php` e inclua em `LIVE_ACTIONS`, em `admin.js`, para não recarregar a página.
+- Número inteiro vindo de formulário ou da URL: use `positiveInt()`. Data na tela: `formatDate()` ou `dateLabel()`.
+- Cores: use a paleta do Move Car (`@gazin/design-system`), pelas variáveis no topo do `app.css`, como `var(--blue)`. Azul principal `#0B109F`, azul escuro `#070A5F`, azul claro `#D1D6FF`, fundo `#F4F4F7`.
 - Não coloque senhas, CPFs reais ou o conteúdo do `.env` no código, no Git ou neste arquivo. Teste com nomes e CPFs fictícios.
 - Não há testes automáticos no repositório. Depois de mudar, percorra criar evento → registrar presença → encerrar → sortear com o telão aberto, e confira também em largura de celular. Faça isso em um evento de teste e apague só ele.
 
@@ -129,4 +142,4 @@ O projeto já tinha formulário, assinatura, painel, sorteio de todos os brindes
 - **Roleta e ganhadores:** roleta legível com centenas de nomes, e cards numerados com uma cor por brinde.
 - **Telão e cartaz:** QR Code maior, com opção de ampliar em tela cheia. Cartaz A4 só com o essencial.
 - **Texto do checkbox:** trocado para "Eu concordo que estou presente no evento...", como no pedido.
-- **Código:** separado em arquivos por assunto e comentado.
+- **Código:** separado em arquivos por assunto e comentado. Uma revisão removeu sobras e repetições, separou as telas do telão (`stage.php`, `stage-draw.js`, `stage-effects.js`) e as do painel, e reorganizou o CSS, sem mudar o visual nem o funcionamento.

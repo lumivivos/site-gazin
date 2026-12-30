@@ -1,6 +1,10 @@
 <?php
 declare(strict_types=1);
 
+// Instalação, pelo terminal. Os dois comandos podem ser repetidos sem apagar nada:
+//   php bin/setup.php schema            cria ou atualiza as tabelas (database/001_gazin_eventos.sql)
+//   php bin/setup.php admin <usuario>   cria o acesso ao painel ou troca a senha, lida de GAZIN_ADMIN_PASSWORD
+
 if (PHP_SAPI !== 'cli') {
     http_response_code(404);
     exit;
@@ -15,6 +19,7 @@ try {
         if ($sql === false) {
             throw new RuntimeException('O arquivo de instalação do banco está indisponível.');
         }
+        // Troca o nome padrão pelo schema configurado. As aspas evitam alterar os nomes das tabelas.
         $schema = databaseSchema();
         $sql = str_replace(["'gazin_eventos'", '"gazin_eventos"'], ["'$schema'", '"' . $schema . '"'], $sql);
         db()->exec($sql);

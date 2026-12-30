@@ -2,7 +2,10 @@
 declare(strict_types=1);
 
 // Entrada única do site. O parâmetro da URL escolhe a página: ?telao, ?presenca, ?participar ou as do painel.
-foreach (['bootstrap', 'actions', 'attendance', 'draw', 'views', 'stage-view', 'admin-view', 'admin-draw-view', 'admin-stage-view'] as $file) {
+foreach ([
+    'bootstrap', 'actions', 'attendance', 'draw', 'stage',
+    'views', 'stage-view', 'admin-view', 'admin-new-event-view', 'admin-attendance-view', 'admin-draw-view', 'admin-stage-view',
+] as $file) {
     require dirname(__DIR__) . '/src/' . $file . '.php';
 }
 
@@ -30,9 +33,7 @@ try {
             return;
         }
         if (input($_GET, 'estado') === '1') {
-            $data = screenData($event, max(0, (int) input($_GET, 'lote')));
-            header('Content-Type: application/json; charset=utf-8');
-            echo json_encode($data, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);
+            jsonResponse(screenData($event, max(0, (int) input($_GET, 'lote'))));
             return;
         }
         // stage.js põe o lote na URL durante a apresentação. Assim, atualizar a página não pula o sorteio.
@@ -124,11 +125,10 @@ try {
     // Consultado pelo painel a cada 2 segundos: libera os botões do sorteio e avisa quando há presença nova.
     if (isset($_GET['situacao'])) {
         $event = eventByCode(input($_GET, 'evento'));
-        header('Content-Type: application/json; charset=utf-8');
-        echo json_encode([
+        jsonResponse([
             'open' => $event !== null && screenIsOpen((int) $event['id']),
             'attendance' => $event ? attendanceVersion((int) $event['id']) : '',
-        ], JSON_THROW_ON_ERROR);
+        ]);
         return;
     }
 
@@ -176,11 +176,13 @@ try {
                 throw new DomainException('Selecione um evento para continuar.');
             }
             notice(updateEvent($event, $action));
-            if (in_array($action, ['salvar_brinde', 'remover_brinde', 'sortear_brinde', 'sortear', 'finalizar'], true)) {
-                $target = linkTo(['evento' => $event['codigo'], 'aba' => 'sorteio']);
-            } elseif (in_array($action, ['trocar_tela', 'mostrar_mensagem'], true)) {
-                $target = linkTo(['evento' => $event['codigo'], 'aba' => 'telao']);
-            }
+            // Volta para a aba em que a ação foi feita.
+            $tab = match ($action) {
+                'salvar_brinde', 'remover_brinde', 'sortear_brinde', 'sortear', 'finalizar' => 'sorteio',
+                'trocar_tela', 'mostrar_mensagem' => 'telao',
+                default => 'painel',
+            };
+            $target = linkTo(['evento' => $event['codigo'], 'aba' => $tab]);
         } catch (DomainException $failure) {
             notice($failure->getMessage(), true);
             if ($action === 'criar') {
@@ -199,8 +201,7 @@ try {
         . basename($error->getFile()) . ':' . $error->getLine());
     if (isset($_GET['estado'])) {
         http_response_code(503);
-        header('Content-Type: application/json; charset=utf-8');
-        echo '{"error":"Não foi possível atualizar o telão."}';
+        jsonResponse(['error' => 'Não foi possível atualizar o telão.']);
         return;
     }
     messagePage('Serviço indisponível', 'Tente novamente em instantes ou entre em contato com a organização.', 503);

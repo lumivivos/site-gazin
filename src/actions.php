@@ -23,6 +23,7 @@ function login(): void
     $user = input($_POST, 'usuario');
     $password = is_string($_POST['senha'] ?? null) ? $_POST['senha'] : '';
     $hash = query('SELECT senha_hash FROM gazin_eventos_administradores WHERE usuario = ?', [$user])->fetchColumn();
+    // Usuário inexistente também passa por password_verify, com um hash qualquer: assim o tempo de resposta não revela quais existem.
     if (strlen($password) <= 72 && password_verify($password, $hash ?: '$2y$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy') && $hash) {
         query('DELETE FROM gazin_eventos_tentativas_login WHERE origem = ?', [$source]);
         session_regenerate_id(true);
@@ -150,13 +151,11 @@ function updateEvent(array $event, string $action): string
                 return $action === 'sortear' ? 'Sorteio concluído. Os resultados estão no telão.' : 'Sorteio finalizado.';
             case 'salvar_brinde':
                 $name = input($_POST, 'brinde');
-                $quantity = filter_var(input($_POST, 'quantidade'), FILTER_VALIDATE_INT, [
-                    'options' => ['min_range' => 1, 'max_range' => 2147483647],
-                ]);
+                $quantity = positiveInt($_POST, 'quantidade');
                 if (!textLength($name, 1, 120) || !$quantity) {
                     throw new DomainException('Informe o nome e uma quantidade válida para o brinde.');
                 }
-                $prizeId = filter_var(input($_POST, 'brinde_id'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+                $prizeId = positiveInt($_POST, 'brinde_id');
                 if ($prizeId) {
                     if ($quantity < drawnUnits($id, $prizeId)) {
                         throw new DomainException('A quantidade não pode ser menor que o número de unidades já sorteadas.');
@@ -167,7 +166,7 @@ function updateEvent(array $event, string $action): string
                 }
                 return 'Brinde salvo.';
             case 'remover_brinde':
-                $prizeId = filter_var(input($_POST, 'brinde_id'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+                $prizeId = positiveInt($_POST, 'brinde_id');
                 if (!$prizeId) {
                     throw new DomainException('Brinde indisponível.');
                 }

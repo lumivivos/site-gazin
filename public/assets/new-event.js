@@ -46,7 +46,17 @@ document.querySelectorAll('[data-date]').forEach((field) => {
         return button;
     }
 
-    function render(moveFocus) {
+    // O calendário é redesenhado a cada troca de mês, por isso o foco precisa voltar para a seta.
+    function monthArrow(label, name, amount) {
+        return control(label, 'calendar-arrow', name, () => {
+            focused = addMonths(focused, amount);
+            render();
+            calendar.querySelector(`[aria-label="${name}"]`).focus();
+        });
+    }
+
+    // Desenha o mês de focused. Com moveFocus, o teclado vai para o dia em destaque.
+    function render(moveFocus = false) {
         const head = element('div', 'calendar-head', '');
         const title = element('strong', '', monthName.format(focused));
         const grid = element('div', 'calendar-grid', '');
@@ -54,9 +64,9 @@ document.querySelectorAll('[data-date]').forEach((field) => {
         const chosen = selected();
         title.setAttribute('aria-live', 'polite');
         head.append(
-            control('‹', 'calendar-arrow', 'Mês anterior', () => { focused = addMonths(focused, -1); render(); calendar.querySelector('[aria-label="Mês anterior"]').focus(); }),
+            monthArrow('‹', 'Mês anterior', -1),
             title,
-            control('›', 'calendar-arrow', 'Próximo mês', () => { focused = addMonths(focused, 1); render(); calendar.querySelector('[aria-label="Próximo mês"]').focus(); }),
+            monthArrow('›', 'Próximo mês', 1),
         );
         for (const name of ['D', 'S', 'T', 'Q', 'Q', 'S', 'S']) {
             const weekday = element('span', 'calendar-weekday', name);
@@ -87,12 +97,9 @@ document.querySelectorAll('[data-date]').forEach((field) => {
 
     function open(moveFocus) {
         focused = selected() ?? new Date();
-        render();
         calendar.hidden = false;
         toggle.setAttribute('aria-expanded', 'true');
-        if (moveFocus) {
-            calendar.querySelector('.calendar-day[tabindex="0"]').focus();
-        }
+        render(moveFocus);
     }
 
     function close() {
@@ -157,16 +164,14 @@ document.querySelectorAll('[data-date]').forEach((field) => {
             toggle.focus();
         }
     });
-    document.addEventListener('pointerdown', (event) => {
-        if (!field.contains(event.target)) {
-            close();
-        }
-    });
-    document.addEventListener('focusin', (event) => {
-        if (!field.contains(event.target)) {
-            close();
-        }
-    });
+    // Fecha ao clicar ou ao ir com o teclado para fora do campo.
+    for (const type of ['pointerdown', 'focusin']) {
+        document.addEventListener(type, (event) => {
+            if (!field.contains(event.target)) {
+                close();
+            }
+        });
+    }
     field.closest('form').querySelector('[type="submit"]').addEventListener('click', () => {
         text.setCustomValidity(value.value ? '' : 'Informe uma data válida, como 18/01/2027.');
     });
@@ -178,6 +183,7 @@ document.querySelectorAll('[data-date]').forEach((field) => {
     showText();
 });
 
+// Departamentos: cada um vira um botão. A lista final vai no textarea original, um por linha.
 document.querySelectorAll('[data-departments]').forEach((field) => {
     const find = (name) => field.querySelector(`[data-departments-${name}]`);
     const options = JSON.parse(field.dataset.departments);

@@ -15,7 +15,7 @@ function pageScripts(string $class): array
     return ['qrcode.js', 'app.js', ...match (explode(' ', $class)[0]) {
         'visitor' => ['attendance.js'],
         'admin' => ['attendance.js', 'admin.js', 'new-event.js'],
-        'stage' => ['wheel.js', 'stage.js'],
+        'stage' => ['wheel.js', 'stage-effects.js', 'stage-draw.js', 'stage.js'],
         default => [],
     }];
 }
@@ -74,6 +74,7 @@ function visitorHeader(bool $showBack = false): void
     <?php
 }
 
+/** Página simples de aviso, como link inválido ou serviço fora do ar. */
 function messagePage(string $title, string $copy, int $status): void
 {
     http_response_code($status);
@@ -183,6 +184,7 @@ function loginPage(?array $notice): void
     pageEnd();
 }
 
+/** Página do evento para o funcionário: apresentação, formulário, confirmação ou lista encerrada. */
 function attendancePage(array $event, array $departments, bool $received, bool $showForm, ?string $error): void
 {
     $state = eventState($event);
@@ -254,6 +256,7 @@ function attendancePage(array $event, array $departments, bool $received, bool $
     pageEnd();
 }
 
+/** QR Code vazio. app.js desenha o conteúdo. */
 function qrCanvas(string $url): void
 {
     ?><canvas class="qr" data-qr="<?= e($url) ?>" width="240" height="240" role="img" aria-label="QR Code do formulário de presença"></canvas><?php
