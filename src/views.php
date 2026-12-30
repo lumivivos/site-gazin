@@ -1,6 +1,25 @@
 <?php
 declare(strict_types=1);
 
+// Páginas públicas (início, formulário), login, cartaz e partes comuns do HTML.
+
+/** Endereço do arquivo com a data de alteração, para o navegador não usar uma versão antiga guardada. */
+function asset(string $file): string
+{
+    return 'assets/' . $file . '?v=' . filemtime(dirname(__DIR__) . '/public/assets/' . $file);
+}
+
+/** Scripts de cada tipo de página. A ordem importa: app.js tem as funções comuns. */
+function pageScripts(string $class): array
+{
+    return ['qrcode.js', 'app.js', ...match (explode(' ', $class)[0]) {
+        'visitor' => ['attendance.js'],
+        'admin' => ['attendance.js', 'admin.js', 'new-event.js'],
+        'stage' => ['wheel.js', 'stage-effects.js', 'stage-draw.js', 'stage.js'],
+        default => [],
+    }];
+}
+
 function pageStart(string $title, string $class = ''): void
 {
     ?>
@@ -9,12 +28,13 @@ function pageStart(string $title, string $class = ''): void
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="theme-color" content="#f5f5f0">
+    <meta name="theme-color" content="#0b109f">
     <meta name="robots" content="noindex, nofollow">
     <title><?= e($title) ?> · Gazin Eventos</title>
-    <link rel="stylesheet" href="assets/app.css">
-    <script src="assets/qrcode.js" defer></script>
-    <script src="assets/app.js" defer></script>
+    <link rel="stylesheet" href="<?= e(asset('app.css')) ?>">
+<?php foreach (pageScripts($class) as $script): ?>
+    <script src="<?= e(asset($script)) ?>" defer></script>
+<?php endforeach; ?>
 </head>
 <body class="<?= e($class) ?>">
     <?php
@@ -54,6 +74,7 @@ function visitorHeader(bool $showBack = false): void
     <?php
 }
 
+/** Página simples de aviso, como link inválido ou serviço fora do ar. */
 function messagePage(string $title, string $copy, int $status): void
 {
     http_response_code($status);
@@ -70,6 +91,17 @@ function messagePage(string $title, string $copy, int $status): void
     pageEnd();
 }
 
+function attendanceSteps(): void
+{
+    ?>
+    <ol class="presence-steps">
+        <li><strong>Preencha</strong><span>Nome, CPF e departamento</span></li>
+        <li><strong>Assine</strong><span>Com o dedo ou o mouse</span></li>
+        <li><strong>Confirme</strong><span>E pronto, presença registrada</span></li>
+    </ol>
+    <?php
+}
+
 function landingPage(): void
 {
     pageStart('Início', 'visitor');
@@ -77,10 +109,13 @@ function landingPage(): void
     <main class="visitor-shell presence-shell">
         <?php visitorHeader(); ?>
         <section class="presence-intro">
-            <h1>Lista de presença</h1>
-            <p>Tenha seu CPF em mãos. Depois de escolher o evento, você poderá preencher a lista de presença e assinar na tela.</p>
+            <header class="presence-heading">
+                <p class="eyebrow">Lista de presença</p>
+                <h1>Que bom ter você aqui!</h1>
+            </header>
+            <?php attendanceSteps(); ?>
             <div class="presence-links">
-                <a class="button primary" href="<?= e(linkTo(['participar' => '1'])) ?>">Registrar presença <span aria-hidden="true">→</span></a>
+                <a class="button primary wide" href="<?= e(linkTo(['participar' => '1'])) ?>">Registrar presença <span aria-hidden="true">→</span></a>
             </div>
         </section>
         <footer class="visitor-footer"><a href="<?= e(linkTo(['painel' => '1'])) ?>">Administração</a></footer>
@@ -149,6 +184,7 @@ function loginPage(?array $notice): void
     pageEnd();
 }
 
+/** Página do evento para o funcionário: apresentação, formulário, confirmação ou lista encerrada. */
 function attendancePage(array $event, array $departments, bool $received, bool $showForm, ?string $error): void
 {
     $state = eventState($event);
@@ -172,9 +208,9 @@ function attendancePage(array $event, array $departments, bool $received, bool $
                 <h2>Lista de presença encerrada</h2>
                 <p>O período para registrar presença neste evento terminou. Se você participou e ficou com alguma dúvida sobre o registro, fale com a equipe do evento.</p>
             <?php elseif (!$showForm): ?>
-                <p>Você vai informar seu nome, CPF e departamento e assinar na tela. No celular, pode assinar com o dedo. No computador, use o mouse.</p>
+                <?php attendanceSteps(); ?>
                 <div class="presence-links">
-                    <a class="button primary" href="<?= e(linkTo(['presenca' => $event['codigo'], 'formulario' => '1'])) ?>">Registrar presença <span aria-hidden="true">→</span></a>
+                    <a class="button primary wide" href="<?= e(linkTo(['presenca' => $event['codigo'], 'formulario' => '1'])) ?>">Registrar presença <span aria-hidden="true">→</span></a>
                 </div>
             <?php else: ?>
                 <form method="post" class="form-stack attendance-form">
@@ -220,9 +256,16 @@ function attendancePage(array $event, array $departments, bool $received, bool $
     pageEnd();
 }
 
+/** QR Code vazio. app.js desenha o conteúdo. */
 function qrCanvas(string $url): void
 {
     ?><canvas class="qr" data-qr="<?= e($url) ?>" width="240" height="240" role="img" aria-label="QR Code do formulário de presença"></canvas><?php
+}
+
+/** Classe que reduz a letra dos nomes compridos no telão e no cartaz. */
+function nameSize(string $name): string
+{
+    return textLength($name, 46, 140) ? 'longer' : (textLength($name, 25, 45) ? 'long' : '');
 }
 
 function posterPage(array $event): void
@@ -235,55 +278,14 @@ function posterPage(array $event): void
             <a class="button secondary" href="<?= e(linkTo(['evento' => $event['codigo']])) ?>">Voltar ao evento</a>
             <button class="button primary" type="button" data-print>Imprimir QR Code</button>
         </nav>
+        <?php if (in_array(parse_url($url, PHP_URL_HOST), ['127.0.0.1', 'localhost'], true)): ?>
+            <p class="notice error poster-warning" role="alert">Este QR Code só abre neste computador. Imprima o cartaz definitivo depois que o site estiver hospedado.</p>
+        <?php endif; ?>
         <article class="poster">
-            <?php brand(); ?>
-            <div><p class="eyebrow">Lista de presença</p><h1><?= e($event['nome']) ?></h1></div>
+            <header><h1 class="<?= e(nameSize($event['nome'])) ?>"><?= e($event['nome']) ?></h1><p><?= e(dateLabel($event['data_evento'])) ?></p></header>
             <?php qrCanvas($url); ?>
-            <p>Aponte a câmera do celular para o QR Code.</p>
-            <a href="<?= e($url) ?>"><?= e($url) ?></a>
+            <footer><h2>Registre sua presença</h2><p>Aponte a câmera do celular para o QR Code</p></footer>
         </article>
-    </main>
-    <?php
-    pageEnd();
-}
-
-function winnerCards(array $winners): void
-{
-    foreach ($winners as $winner) {
-        ?>
-        <li class="winner"><span><?= e($winner['brinde']) ?></span><strong><?= e($winner['pessoa']) ?></strong></li>
-        <?php
-    }
-}
-
-function screenPage(array $event, array $data): void
-{
-    $state = $data['state'];
-    $presence = publicLink(['presenca' => $event['codigo']]);
-    pageStart('Telão · ' . $event['nome'], 'stage');
-    ?>
-    <main class="stage-shell" data-stage="<?= e(linkTo(['telao' => $event['codigo_telao'], 'estado' => '1'])) ?>" data-state="<?= e($state) ?>">
-        <header class="stage-header">
-            <?php brand(); ?>
-            <div class="stage-actions">
-                <button class="button stage-button" data-stage-compact type="button" aria-pressed="false" hidden>Modo compacto</button>
-                <button class="button stage-button" data-fullscreen type="button">Tela cheia</button>
-            </div>
-        </header>
-        <section class="stage-hero">
-            <p class="eyebrow" data-stage-label><?= $state === 'drawn' ? 'Resultado do sorteio' : 'Lista de presença' ?></p>
-            <h1><?= e($event['nome']) ?></h1>
-        </section>
-        <div class="stage-checkin" data-stage-open <?= $state !== 'open' ? 'hidden' : '' ?>>
-            <div class="stage-qr"><?php qrCanvas($presence); ?></div>
-            <div><h2>Registre sua presença</h2><p>Aponte a câmera do celular para o QR Code.</p><a href="<?= e($presence) ?>">Abrir formulário</a></div>
-        </div>
-        <div class="stage-closed" data-stage-closed <?= $state !== 'closed' ? 'hidden' : '' ?>>
-            <h2>Inscrições encerradas</h2><p>Aguarde a divulgação dos ganhadores.</p>
-        </div>
-        <p class="stage-count" data-stage-count-wrap <?= $state === 'drawn' ? 'hidden' : '' ?>><strong data-stage-count><?= e($data['count']) ?></strong> presenças registradas</p>
-        <ul class="winners-grid" data-stage-winners aria-label="Ganhadores" <?= $state !== 'drawn' ? 'hidden' : '' ?>><?php winnerCards($data['winners']); ?></ul>
-        <p class="stage-poll-error" data-stage-error hidden>Reconectando ao painel…</p>
     </main>
     <?php
     pageEnd();

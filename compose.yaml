@@ -1,0 +1,47 @@
+# Ambiente local de desenvolvimento. Os valores vêm do arquivo .env (modelo em .env.example, passo a passo no README).
+name: gazin-eventos
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: gazin_eventos
+      POSTGRES_USER: ${GAZIN_DB_USER:?defina no .env}
+      POSTGRES_PASSWORD: ${GAZIN_DB_PASSWORD:?defina no .env}
+    volumes:
+      - dados:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  web:
+    build:
+      context: .
+      dockerfile_inline: |
+        FROM php:8.4-cli
+        RUN apt-get update \
+          && apt-get install -y --no-install-recommends libpq-dev \
+          && docker-php-ext-install pdo_pgsql \
+          && rm -rf /var/lib/apt/lists/*
+    working_dir: /app
+    # Servidor embutido do PHP: só para desenvolvimento, nunca para o evento.
+    command: php -S 0.0.0.0:8000 -t public
+    environment:
+      GAZIN_DB_DSN: pgsql:host=db;port=5432;dbname=gazin_eventos
+      GAZIN_DB_USER: ${GAZIN_DB_USER}
+      GAZIN_DB_PASSWORD: ${GAZIN_DB_PASSWORD}
+      GAZIN_BASE_URL: ${GAZIN_BASE_URL:-}
+      PHP_CLI_SERVER_WORKERS: "4"
+    volumes:
+      - .:/app:ro
+    ports:
+      # 127.0.0.1 deixa o site acessível só neste computador.
+      - "127.0.0.1:8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  dados:

@@ -1,17 +1,20 @@
 <?php
 declare(strict_types=1);
 
-require dirname(__DIR__) . '/src/bootstrap.php';
-require dirname(__DIR__) . '/src/actions.php';
-require dirname(__DIR__) . '/src/attendance.php';
-require dirname(__DIR__) . '/src/views.php';
-require dirname(__DIR__) . '/src/admin-view.php';
+// Entrada única do site. O parâmetro da URL escolhe a página: ?telao, ?presenca, ?participar ou as do painel.
+foreach ([
+    'bootstrap', 'actions', 'attendance', 'draw', 'stage',
+    'views', 'stage-view', 'admin-view', 'admin-new-event-view', 'admin-attendance-view', 'admin-draw-view', 'admin-stage-view',
+] as $file) {
+    require dirname(__DIR__) . '/src/' . $file . '.php';
+}
 
 ini_set('display_errors', '0');
 ob_start();
 header('Cache-Control: no-store');
 header('X-Content-Type-Options: nosniff');
 header('Referrer-Policy: no-referrer');
+// Só arquivos do próprio site: nada de script ou style dentro do HTML, nem de outros endereços.
 header("Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
 
 $post = ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST';
@@ -24,13 +27,18 @@ try {
             messagePage('Link indisponível', 'Abra o link do telão enviado pela organização.', 404);
             return;
         }
-        $data = screenData($event);
-        if (input($_GET, 'estado') === '1') {
-            header('Content-Type: application/json; charset=utf-8');
-            echo json_encode($data, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);
+        if (isset($_GET['sinal'])) {
+            markScreen((int) $event['id'], input($_GET, 'sinal') === 'aberto');
+            http_response_code(204);
             return;
         }
-        screenPage($event, $data);
+        if (input($_GET, 'estado') === '1') {
+            jsonResponse(screenData($event, max(0, (int) input($_GET, 'lote'))));
+            return;
+        }
+        // stage.js põe o lote na URL durante a apresentação. Assim, atualizar a página não pula o sorteio.
+        $seen = isset($_GET['lote']) ? max(0, (int) input($_GET, 'lote')) : lastDraw((int) $event['id']);
+        screenPage($event, screenData($event, $seen, false), $seen);
         return;
     }
 
@@ -114,13 +122,23 @@ try {
         return;
     }
 
+    // Consultado pelo painel a cada 2 segundos: libera os botões do sorteio e avisa quando há presença nova.
+    if (isset($_GET['situacao'])) {
+        $event = eventByCode(input($_GET, 'evento'));
+        jsonResponse([
+            'open' => $event !== null && screenIsOpen((int) $event['id']),
+            'attendance' => $event ? attendanceVersion((int) $event['id']) : '',
+        ]);
+        return;
+    }
+
     if (!$post && input($_GET, 'exportar') === 'presencas') {
         $event = eventByCode(input($_GET, 'evento'));
         if (!$event) {
             messagePage('Evento indisponível', 'Selecione o evento novamente no painel.', 404);
             return;
         }
-        exportAttendance($event, attendanceFilters($_GET));
+        exportAttendance($event, attendanceFilters($_GET), attendanceOrder($_GET));
         return;
     }
 
@@ -137,7 +155,6 @@ try {
     }
     if ($post) {
         $target = $creating ? linkTo(['novo' => '1']) : linkTo(['evento' => $event['codigo']]);
-        $anchor = '';
         try {
             if (!validCsrf()) {
                 throw new DomainException('A sessão expirou. Tente novamente.');
@@ -159,9 +176,13 @@ try {
                 throw new DomainException('Selecione um evento para continuar.');
             }
             notice(updateEvent($event, $action));
-            if (in_array($action, ['salvar_brinde', 'remover_brinde', 'sortear'], true)) {
-                $anchor = '#sorteio';
-            }
+            // Volta para a aba em que a ação foi feita.
+            $tab = match ($action) {
+                'salvar_brinde', 'remover_brinde', 'sortear_brinde', 'sortear', 'finalizar' => 'sorteio',
+                'trocar_tela', 'mostrar_mensagem' => 'telao',
+                default => 'painel',
+            };
+            $target = linkTo(['evento' => $event['codigo'], 'aba' => $tab]);
         } catch (DomainException $failure) {
             notice($failure->getMessage(), true);
             if ($action === 'criar') {
@@ -169,17 +190,18 @@ try {
                 return;
             }
         }
-        redirectTo($target . $anchor);
+        redirectTo($target);
     }
-    adminPage($events, $event, $creating, takeNotice(), [], $source);
+    // A atualização automática não consome o aviso, que pertence à ação feita pela pessoa.
+    $notice = isset($_GET['atualizar']) ? null : takeNotice();
+    adminPage($events, $event, $creating, $notice, [], $source);
 } catch (Throwable $error) {
     ob_clean();
     error_log('Gazin Eventos: ' . get_class($error) . ' (' . $error->getCode() . ') em '
         . basename($error->getFile()) . ':' . $error->getLine());
     if (isset($_GET['estado'])) {
         http_response_code(503);
-        header('Content-Type: application/json; charset=utf-8');
-        echo '{"error":"Não foi possível atualizar o telão."}';
+        jsonResponse(['error' => 'Não foi possível atualizar o telão.']);
         return;
     }
     messagePage('Serviço indisponível', 'Tente novamente em instantes ou entre em contato com a organização.', 503);

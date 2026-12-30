@@ -1,6 +1,12 @@
 <?php
 declare(strict_types=1);
 
+// Base usada por todas as páginas: configuração, banco, sessão e funções pequenas.
+
+/** Maior valor de uma coluna integer do PostgreSQL. */
+const MAX_INTEGER = 2147483647;
+
+/** Lê config.local.json. As variáveis GAZIN_* (vindas do .env no Docker) têm prioridade. */
 function config(): array
 {
     static $config;
@@ -55,6 +61,7 @@ function db(): PDO
     return $db;
 }
 
+/** Executa SQL com os valores separados do texto (?), o que impede injeção de SQL. $connection só é usado dentro de db(). */
 function query(string $sql, array $parameters = [], ?PDO $connection = null): PDOStatement
 {
     $statement = ($connection ?? db())->prepare($sql);
@@ -62,6 +69,7 @@ function query(string $sql, array $parameters = [], ?PDO $connection = null): PD
     return $statement;
 }
 
+/** Executa $work inteiro ou nada: se algo falhar no meio, o banco volta a como estava. */
 function transaction(callable $work): mixed
 {
     $connection = db();
@@ -76,22 +84,34 @@ function transaction(callable $work): mixed
     }
 }
 
+/** Escapa texto para HTML. Use em tudo o que for mostrado na tela. */
 function e(string|int|null $value): string
 {
     return htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 }
 
+/** Lê um campo de $_GET ou $_POST como texto sem espaços nas pontas. Devolve '' se faltar ou não for texto. */
 function input(array $source, string $key): string
 {
     return is_string($source[$key] ?? null) ? trim($source[$key]) : '';
 }
 
+/** Lê um número inteiro de 1 até o limite do banco. Devolve null se faltar ou for inválido. */
+function positiveInt(array $source, string $key): ?int
+{
+    return filter_var(input($source, $key), FILTER_VALIDATE_INT, [
+        'options' => ['min_range' => 1, 'max_range' => MAX_INTEGER],
+    ]) ?: null;
+}
+
+/** Confere o tamanho em letras, e não em bytes: "ã" conta como uma. */
 function textLength(string $value, int $minimum, int $maximum): bool
 {
     $length = iconv_strlen($value, 'UTF-8');
     return $length !== false && $length >= $minimum && $length <= $maximum;
 }
 
+/** Data por extenso: 18 de janeiro de 2027. */
 function dateLabel(string $date): string
 {
     $plainDate = new DateTimeImmutable(substr($date, 0, 10));
@@ -99,17 +119,32 @@ function dateLabel(string $date): string
     return $plainDate->format('j') . ' de ' . $months[(int) $plainDate->format('n') - 1] . ' de ' . $plainDate->format('Y');
 }
 
+/** Data ou horário do banco no formato pedido. O padrão é o usado nas listas: 18/01 · 14:30. */
+function formatDate(string $value, string $format = 'd/m · H:i'): string
+{
+    return (new DateTimeImmutable($value))->format($format);
+}
+
+/** Data de hoje (2027-01-18) no fuso configurado. O relógio do servidor pode estar em outro fuso. */
+function today(): string
+{
+    return (new DateTimeImmutable('now', new DateTimeZone(config()['timezone'] ?? 'America/Sao_Paulo')))->format('Y-m-d');
+}
+
+/** Diz se o site é aberto por HTTPS. Atrás de um proxy, quem informa é o base_url. */
 function secureRequest(): bool
 {
     return (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
         || str_starts_with((string) (config()['base_url'] ?? ''), 'https://');
 }
 
+/** Link interno. Todas as páginas são ./ com parâmetros diferentes (veja public/index.php). */
 function linkTo(array $parameters = []): string
 {
     return './' . ($parameters ? '?' . http_build_query($parameters, '', '&', PHP_QUERY_RFC3986) : '');
 }
 
+/** Link completo usado no QR Code. Sem base_url, usa o endereço pelo qual a página foi aberta. */
 function publicLink(array $parameters): string
 {
     $base = rtrim((string) (config()['base_url'] ?? ''), '/');
@@ -121,7 +156,14 @@ function publicLink(array $parameters): string
         $path = str_replace('\\', '/', dirname($_SERVER['SCRIPT_NAME'] ?? '/'));
         $base = (secureRequest() ? 'https://' : 'http://') . $host . rtrim($path, '/.');
     }
-    return $base . '/?' . http_build_query($parameters, '', '&', PHP_QUERY_RFC3986);
+    return $base . substr(linkTo($parameters), 1);
+}
+
+/** Resposta das consultas automáticas do painel e do telão. */
+function jsonResponse(array $data): void
+{
+    header('Content-Type: application/json; charset=utf-8');
+    echo json_encode($data, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);
 }
 
 function redirectTo(string $path): never
@@ -141,6 +183,7 @@ function beginSession(): void
     ]);
 }
 
+/** Código secreto da sessão. Prova que o formulário enviado saiu deste site. */
 function csrf(): string
 {
     return $_SESSION['csrf'] ??= bin2hex(random_bytes(32));
@@ -151,11 +194,13 @@ function validCsrf(): bool
     return hash_equals(csrf(), input($_POST, 'csrf'));
 }
 
+/** Guarda um aviso para a próxima página. No painel ele vira um aviso temporário (showToast em admin.js). */
 function notice(string $message, bool $error = false): void
 {
     $_SESSION['notice'] = ['text' => $message, 'error' => $error];
 }
 
+/** Lê o aviso guardado e o apaga, para aparecer uma vez só. */
 function takeNotice(): ?array
 {
     $notice = $_SESSION['notice'] ?? null;
@@ -163,6 +208,7 @@ function takeNotice(): ?array
     return $notice;
 }
 
+/** Estado do evento: open, closed ou drawn. Veja updateEvent(). */
 function eventState(array $event): string
 {
     if ($event['sorteado_em'] !== null) {
@@ -171,6 +217,7 @@ function eventState(array $event): string
     return $event['encerrado_em'] === null ? 'open' : 'closed';
 }
 
+/** Busca o evento pelo código do link. $screen usa o código do telão, que é outro. */
 function eventByCode(string $code, bool $screen = false): ?array
 {
     if (!preg_match('/\A[a-f0-9]{32}\z/', $code)) {
@@ -180,6 +227,7 @@ function eventByCode(string $code, bool $screen = false): ?array
     return query("SELECT * FROM gazin_eventos_eventos WHERE $column = ?", [$code])->fetch() ?: null;
 }
 
+/** Trava a linha do evento até o fim da transação. */
 function lockEvent(int $id): array
 {
     return query('SELECT * FROM gazin_eventos_eventos WHERE id = ? FOR UPDATE', [$id])->fetch()
@@ -189,17 +237,4 @@ function lockEvent(int $id): array
 function attendanceCount(int $id): int
 {
     return (int) query('SELECT count(*) FROM gazin_eventos_presencas WHERE evento_id = ?', [$id])->fetchColumn();
-}
-
-function winners(int $id): array
-{
-    return query(
-        'SELECT p.nome AS pessoa, b.nome AS brinde
-           FROM gazin_eventos_resultados r
-           JOIN gazin_eventos_presencas p ON p.evento_id = r.evento_id AND p.id = r.presenca_id
-           JOIN gazin_eventos_brindes b ON b.evento_id = r.evento_id AND b.id = r.brinde_id
-          WHERE r.evento_id = ?
-          ORDER BY r.ordem',
-        [$id]
-    )->fetchAll();
 }
