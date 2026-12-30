@@ -1,0 +1,81 @@
+BEGIN;
+
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_namespace WHERE nspname = 'gazin_eventos') THEN
+        CREATE SCHEMA "gazin_eventos";
+    END IF;
+END
+$$;
+
+SET LOCAL search_path TO "gazin_eventos", pg_catalog;
+
+CREATE TABLE IF NOT EXISTS gazin_eventos_administradores (
+    usuario varchar(80) PRIMARY KEY,
+    senha_hash varchar(255) NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS gazin_eventos_tentativas_login (
+    origem varchar(64) PRIMARY KEY,
+    quantidade integer NOT NULL CHECK (quantidade > 0),
+    inicio timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS gazin_eventos_eventos (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    codigo varchar(32) NOT NULL UNIQUE,
+    codigo_telao varchar(32) NOT NULL UNIQUE,
+    nome varchar(140) NOT NULL,
+    data_evento date NOT NULL,
+    texto_presenca text NOT NULL,
+    criado_em timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    encerrado_em timestamptz,
+    sorteado_em timestamptz,
+    CHECK (sorteado_em IS NULL OR encerrado_em IS NOT NULL)
+);
+
+CREATE TABLE IF NOT EXISTS gazin_eventos_departamentos (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    evento_id bigint NOT NULL REFERENCES gazin_eventos_eventos (id),
+    nome varchar(100) NOT NULL,
+    UNIQUE (evento_id, nome),
+    UNIQUE (evento_id, id)
+);
+
+CREATE TABLE IF NOT EXISTS gazin_eventos_presencas (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    evento_id bigint NOT NULL REFERENCES gazin_eventos_eventos (id),
+    departamento_id bigint NOT NULL,
+    nome varchar(140) NOT NULL,
+    cpf varchar(11) NOT NULL CHECK (cpf ~ '^[0-9]{11}$'),
+    assinatura jsonb NOT NULL CHECK (jsonb_typeof(assinatura) = 'array'),
+    texto_confirmado text NOT NULL,
+    registrado_em timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (evento_id, departamento_id) REFERENCES gazin_eventos_departamentos (evento_id, id),
+    UNIQUE (evento_id, cpf),
+    UNIQUE (evento_id, id)
+);
+
+CREATE TABLE IF NOT EXISTS gazin_eventos_brindes (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    evento_id bigint NOT NULL REFERENCES gazin_eventos_eventos (id),
+    nome varchar(120) NOT NULL,
+    quantidade integer NOT NULL CHECK (quantidade > 0),
+    UNIQUE (evento_id, id)
+);
+
+CREATE TABLE IF NOT EXISTS gazin_eventos_resultados (
+    evento_id bigint NOT NULL REFERENCES gazin_eventos_eventos (id),
+    ordem integer NOT NULL CHECK (ordem > 0),
+    presenca_id bigint NOT NULL,
+    brinde_id bigint,
+    PRIMARY KEY (evento_id, ordem),
+    UNIQUE (evento_id, presenca_id),
+    FOREIGN KEY (evento_id, presenca_id) REFERENCES gazin_eventos_presencas (evento_id, id),
+    FOREIGN KEY (evento_id, brinde_id) REFERENCES gazin_eventos_brindes (evento_id, id)
+);
+
+-- Um resultado sem brinde representa um suplente. A alteração também atualiza instalações existentes.
+ALTER TABLE gazin_eventos_resultados ALTER COLUMN brinde_id DROP NOT NULL;
+
+COMMIT;

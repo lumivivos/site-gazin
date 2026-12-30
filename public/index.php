@@ -1,0 +1,186 @@
+<?php
+declare(strict_types=1);
+
+require dirname(__DIR__) . '/src/bootstrap.php';
+require dirname(__DIR__) . '/src/actions.php';
+require dirname(__DIR__) . '/src/attendance.php';
+require dirname(__DIR__) . '/src/views.php';
+require dirname(__DIR__) . '/src/admin-view.php';
+
+ini_set('display_errors', '0');
+ob_start();
+header('Cache-Control: no-store');
+header('X-Content-Type-Options: nosniff');
+header('Referrer-Policy: no-referrer');
+header("Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
+
+$post = ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST';
+$action = input($_POST, 'acao');
+
+try {
+    if (isset($_GET['telao'])) {
+        $event = eventByCode(input($_GET, 'telao'), true);
+        if (!$event) {
+            messagePage('Link indisponível', 'Abra o link do telão enviado pela organização.', 404);
+            return;
+        }
+        $data = screenData($event);
+        if (input($_GET, 'estado') === '1') {
+            header('Content-Type: application/json; charset=utf-8');
+            echo json_encode($data, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);
+            return;
+        }
+        screenPage($event, $data);
+        return;
+    }
+
+    if (isset($_GET['presenca'])) {
+        $event = eventByCode(input($_GET, 'presenca'));
+        if (!$event) {
+            messagePage('Evento indisponível', 'Confira o link com a organização do evento.', 404);
+            return;
+        }
+        beginSession();
+        $error = null;
+        if ($post) {
+            try {
+                registerAttendance($event);
+                $_SESSION['recebido'] = $event['codigo'];
+                redirectTo(linkTo(['presenca' => $event['codigo']]));
+            } catch (DomainException $failure) {
+                $event = eventByCode($event['codigo']);
+                if (!$event) {
+                    messagePage('Evento indisponível', 'Esta lista de presença não está mais disponível.', 404);
+                    return;
+                }
+                $error = $failure->getMessage();
+                http_response_code(422);
+            }
+        }
+        $received = ($_SESSION['recebido'] ?? null) === $event['codigo'];
+        if ($received) {
+            unset($_SESSION['recebido']);
+        }
+        $showForm = $post || input($_GET, 'formulario') === '1';
+        $departments = $showForm && eventState($event) === 'open' && !$received
+            ? eventDepartments((int) $event['id'])
+            : [];
+        attendancePage($event, $departments, $received, $showForm, $error);
+        return;
+    }
+
+    if (isset($_GET['participar'])) {
+        $available = query(
+            'SELECT codigo, nome, data_evento FROM gazin_eventos_eventos
+              WHERE encerrado_em IS NULL ORDER BY data_evento DESC, id DESC'
+        )->fetchAll();
+        if (count($available) === 1) {
+            redirectTo(linkTo(['presenca' => $available[0]['codigo'], 'formulario' => '1']));
+        }
+        availableEventsPage($available);
+        return;
+    }
+
+    if (!isset($_GET['painel']) && !isset($_GET['evento']) && !isset($_GET['novo']) && !isset($_GET['imprimir'])) {
+        landingPage();
+        return;
+    }
+
+    beginSession();
+    if (empty($_SESSION['admin'])) {
+        if ($post && $action === 'entrar') {
+            login();
+            redirectTo(linkTo(['painel' => '1']));
+        }
+        loginPage(takeNotice());
+        return;
+    }
+
+    if ($post && $action === 'sair') {
+        if (validCsrf()) {
+            $_SESSION = [];
+            session_regenerate_id(true);
+        }
+        redirectTo(linkTo());
+    }
+
+    if (isset($_GET['imprimir'])) {
+        $event = eventByCode(input($_GET, 'imprimir'));
+        if (!$event) {
+            messagePage('Evento indisponível', 'Selecione o evento novamente no painel.', 404);
+            return;
+        }
+        posterPage($event);
+        return;
+    }
+
+    if (!$post && input($_GET, 'exportar') === 'presencas') {
+        $event = eventByCode(input($_GET, 'evento'));
+        if (!$event) {
+            messagePage('Evento indisponível', 'Selecione o evento novamente no painel.', 404);
+            return;
+        }
+        exportAttendance($event, attendanceFilters($_GET));
+        return;
+    }
+
+    $events = query('SELECT * FROM gazin_eventos_eventos ORDER BY criado_em DESC, id DESC')->fetchAll();
+    $event = isset($_GET['evento']) ? eventByCode(input($_GET, 'evento')) : ($events[0] ?? null);
+    $creating = isset($_GET['novo']) || !$event;
+    $source = null;
+    if (isset($_GET['novo'], $_GET['duplicar'])) {
+        $source = eventByCode(input($_GET, 'duplicar'));
+        if (!$source) {
+            adminPage($events, null, true, ['text' => 'O evento original não está mais disponível.', 'error' => true], $_POST);
+            return;
+        }
+    }
+    if ($post) {
+        $target = $creating ? linkTo(['novo' => '1']) : linkTo(['evento' => $event['codigo']]);
+        $anchor = '';
+        try {
+            if (!validCsrf()) {
+                throw new DomainException('A sessão expirou. Tente novamente.');
+            }
+            if ($action === 'criar') {
+                $code = createEvent($source ? (int) $source['id'] : null);
+                notice($source ? 'Evento duplicado. O novo link de presença já está disponível.' : 'Evento criado. O link de presença já está disponível.');
+                redirectTo(linkTo(['evento' => $code]));
+            }
+            if ($action === 'excluir_evento') {
+                if (!isset($_GET['evento']) || $creating || !$event) {
+                    throw new DomainException('Selecione um evento para excluir.');
+                }
+                deleteEvent((int) $event['id']);
+                notice('Evento excluído.');
+                redirectTo(linkTo(['painel' => '1']));
+            }
+            if (!$event || $creating) {
+                throw new DomainException('Selecione um evento para continuar.');
+            }
+            notice(updateEvent($event, $action));
+            if (in_array($action, ['salvar_brinde', 'remover_brinde', 'sortear'], true)) {
+                $anchor = '#sorteio';
+            }
+        } catch (DomainException $failure) {
+            notice($failure->getMessage(), true);
+            if ($action === 'criar') {
+                adminPage($events, null, true, takeNotice(), $_POST, $source);
+                return;
+            }
+        }
+        redirectTo($target . $anchor);
+    }
+    adminPage($events, $event, $creating, takeNotice(), [], $source);
+} catch (Throwable $error) {
+    ob_clean();
+    error_log('Gazin Eventos: ' . get_class($error) . ' (' . $error->getCode() . ') em '
+        . basename($error->getFile()) . ':' . $error->getLine());
+    if (isset($_GET['estado'])) {
+        http_response_code(503);
+        header('Content-Type: application/json; charset=utf-8');
+        echo '{"error":"Não foi possível atualizar o telão."}';
+        return;
+    }
+    messagePage('Serviço indisponível', 'Tente novamente em instantes ou entre em contato com a organização.', 503);
+}
