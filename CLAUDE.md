@@ -75,7 +75,11 @@ PHP 8.2+ sem framework, PostgreSQL, JavaScript e CSS puros. Não há etapa de bu
 
 **Sorteio:** o servidor escolhe o ganhador com `random_int` e grava antes de o telão mostrar. Cada sorteio é um `lote` em `gazin_eventos_resultados`, e o telão pede sempre o próximo lote que ainda não apresentou. Quem ganhou não participa dos seguintes. Resultado sem brinde é suplente. O sorteio não pode ser refeito: isso é proposital.
 
-**Telão:** consulta o servidor a cada 2 segundos. O navegador só libera som depois de um clique ("Ativar som") e pausa animações em abas escondidas; por isso o sorteio espera a aba aparecer. O painel mostra o ganhador antes do telão, então projete só o telão.
+**Telão:** consulta o servidor a cada segundo. O navegador só libera som depois de um clique ("Ativar som") e pausa animações em abas escondidas; por isso o sorteio espera a aba aparecer. O painel mostra o ganhador antes do telão, então projete só o telão.
+
+**Roleta:** o ganhador já está gravado, mas a roleta só gira quando alguém clica nela ou em "Girar a roleta", no telão. Com vários ganhadores, é um clique para cada. Durante a apresentação, `stage.js` põe `&lote=N` na URL: se a página for atualizada, o sorteio é apresentado de novo em vez de ser pulado. A tela só volta aos ganhadores quando `throwConfetti()` termina, ou seja, quando a última peça sai da tela.
+
+**Tela do telão:** o organizador escolhe na aba Sorteio (`telao_tela` no evento; opções em `SCREENS`, em `src/draw.php`). `screenData()` devolve em `screen` a tela que vale agora; se a escolhida não estiver disponível, usa a automática. Todo sorteio volta a escolha para `auto`. Para criar outra tela, inclua em `SCREENS` e `screenAvailable()`, no HTML de `stage-view.php` e em `render()`, no `stage.js`.
 
 **Telão obrigatório:** `stage.js` avisa o servidor a cada 5 segundos e ao fechar a página (`telao_visto_em` no evento). Sem aviso nos últimos 70 segundos, `updateEvent()` recusa sortear e o painel bloqueia os botões. Se o telão cair sem avisar (queda de rede ou energia), a liberação pode demorar esses 70 segundos para ser retirada. **Finalizar sorteio** não exige telão.
 
@@ -107,6 +111,8 @@ O projeto já tinha formulário, assinatura, painel, sorteio de todos os brindes
 - **Painel:** abas Dashboard, Sorteio e Lista de presença; modal de confirmação; avisos temporários no canto; ações e filtros sem recarregar.
 - **Sorteio:** escolha do brinde e da quantidade, modos roleta e suspense, som, confete e nome grande. O banco ganhou as colunas `lote` e `modo`.
 - **Verificação do telão:** só é possível sortear com o telão do evento aberto. O banco ganhou a coluna `telao_visto_em`.
+- **Roleta manual e transições:** botão "Girar a roleta" no telão, anúncio do brinde antes da roleta e telas que mudam aos poucos. Os ganhadores só voltam quando o confete acaba.
+- **Escolha da tela:** botões "Mostrar no telão" no painel. O banco ganhou a coluna `telao_tela`.
 - **Telão e cartaz:** QR Code maior, com opção de ampliar em tela cheia. Cartaz A4 só com o essencial.
 - **Texto do checkbox:** trocado para "Eu concordo que estou presente no evento...", como no pedido.
 - **Código:** separado em arquivos por assunto e comentado.

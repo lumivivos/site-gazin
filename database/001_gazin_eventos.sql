@@ -85,4 +85,7 @@ ALTER TABLE gazin_eventos_resultados ADD COLUMN IF NOT EXISTS modo varchar(10) N
 -- Último sinal do telão. O sorteio só é liberado com o telão aberto.
 ALTER TABLE gazin_eventos_eventos ADD COLUMN IF NOT EXISTS telao_visto_em timestamptz;
 
+-- Tela escolhida pelo organizador para o telão. As opções ficam em SCREENS, em src/draw.php.
+ALTER TABLE gazin_eventos_eventos ADD COLUMN IF NOT EXISTS telao_tela varchar(12) NOT NULL DEFAULT 'auto';
+
 COMMIT;

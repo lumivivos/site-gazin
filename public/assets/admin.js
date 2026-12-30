@@ -127,6 +127,13 @@ async function updateEvent(form, data) {
         if (message?.classList.contains('error') && data.get('acao') === 'salvar_brinde') {
             button.disabled = false;
         } else {
+            // A troca de tela não mexe no resto, para não perder o que já foi preenchido no sorteio.
+            if (data.get('acao') === 'trocar_tela') {
+                document.querySelector('[data-screen-box]').replaceWith(page.querySelector('[data-screen-box]'));
+                section.querySelector('.screen-choice [aria-pressed="true"]')?.focus({ preventScroll: true });
+                showToast(message);
+                return;
+            }
             const choice = data.get('acao') === 'sortear_brinde' ? data : null;
             section.replaceChildren(...page.querySelector('#sorteio').childNodes);
             for (const part of ['.event-heading', '.metrics', '.next-step']) {
@@ -196,8 +203,8 @@ async function checkScreen() {
         }
         box.classList.toggle('open', open);
         box.querySelector('[data-screen-text]').textContent = open
-            ? 'Telão aberto. Pode sortear.'
-            : 'Abra o telão para liberar o sorteio.';
+            ? 'Telão aberto'
+            : 'Telão fechado. Abra o telão para usar.';
         box.querySelector('[data-screen-link]').hidden = open;
         document.querySelectorAll('[data-needs-screen]').forEach((button) => { button.disabled = !open; });
     } catch {
@@ -266,7 +273,7 @@ document.addEventListener('submit', async (event) => {
         event.preventDefault();
         const filters = new URLSearchParams([...data].filter(([, value]) => value !== ''));
         updateList(new URL(`./?${filters}`, window.location.href).href);
-    } else if (['salvar_brinde', 'remover_brinde', 'encerrar', 'reabrir', 'sortear_brinde', 'sortear', 'finalizar'].includes(data.get('acao'))) {
+    } else if (['salvar_brinde', 'remover_brinde', 'encerrar', 'reabrir', 'sortear_brinde', 'sortear', 'finalizar', 'trocar_tela'].includes(data.get('acao'))) {
         event.preventDefault();
         updateEvent(form, data);
     }

@@ -14,7 +14,7 @@ Para continuar o desenvolvimento, leia o [CLAUDE.md](CLAUDE.md): ele traz o que 
 
 O SQL é uma instalação inicial vazia. CPF, assinatura, credenciais, eventos e resultados ficam no banco configurado na aplicação.
 
-Em uma instalação existente, execute o SQL atualizado ou rode `php bin/setup.php schema` novamente para habilitar suplentes, o sorteio por brinde e a verificação do telão. Os resultados de sorteios anteriores continuam disponíveis.
+Em uma instalação existente, execute o SQL atualizado ou rode `php bin/setup.php schema` novamente para habilitar suplentes, o sorteio por brinde, a verificação do telão e a escolha da tela. Os resultados de sorteios anteriores continuam disponíveis.
 
 Se a hospedagem separar as contas do banco, use a conta de instalação para rodar os passos 3 e 4. A conta da aplicação precisa de `USAGE` no schema e nas sequências. Nas tabelas com prefixo `gazin_eventos_`, conceda leitura em `administradores`, leitura, inserção e exclusão em `departamentos`, `presencas` e `resultados`, e leitura, inserção, atualização e exclusão em `tentativas_login`, `brindes` e `eventos`.
 
@@ -61,7 +61,8 @@ O painel de cada evento tem três abas: **Dashboard** (próximo passo, números 
 
 1. Crie o evento com nome, data e departamentos. Copie o link ou imprima o cartaz pelo painel.
 2. Abra o telão para exibir o QR Code e acompanhar o total de presenças. O QR leva à página do evento. Ao tocar em **Registrar presença**, o funcionário abre o formulário e pode assinar com dedo, mouse ou trackpad.
-3. Cadastre os brindes e clique em **Encerrar lista de presença**. Abra o telão e clique em **Ativar som** nele: sem o telão aberto, os botões de sortear ficam bloqueados. Escolha o brinde, a quantidade e o modo (**Roleta** ou **Suspense**) e clique em **Sortear brinde**. Quem já ganhou não participa dos próximos. Também é possível sortear de uma vez tudo o que resta. No fim, clique em **Finalizar sorteio** e indique os suplentes, se quiser.
+3. Cadastre os brindes e clique em **Encerrar lista de presença**. Abra o telão e clique em **Ativar som** nele: sem o telão aberto, os botões de sortear ficam bloqueados. Escolha o brinde, a quantidade e o modo (**Roleta** ou **Suspense**) e clique em **Sortear brinde**. Na roleta, clique em **Girar a roleta** no telão, uma vez para cada ganhador. Quem já ganhou não participa dos próximos. Também é possível sortear de uma vez tudo o que resta. No fim, clique em **Finalizar sorteio** e indique os suplentes, se quiser.
+   Em **Mostrar no telão**, na aba Sorteio, você troca o que aparece: Automático, Abertura, QR Code, Roleta ou Ganhadores.
 4. Volte ao painel ou ao telão para consultar o resultado salvo. A ficha no painel administrativo mostra o CPF, a assinatura e o texto aceito pelo participante.
 5. Para remover um evento, clique em **Excluir evento** no fim do painel desse evento e confirme. O painel apaga a lista de presença, os brindes e os resultados vinculados.
 

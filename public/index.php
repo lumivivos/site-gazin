@@ -35,8 +35,9 @@ try {
             echo json_encode($data, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);
             return;
         }
-        $seen = lastDraw((int) $event['id']);
-        screenPage($event, screenData($event, $seen), $seen);
+        // stage.js põe o lote na URL durante a apresentação. Assim, atualizar a página não pula o sorteio.
+        $seen = isset($_GET['lote']) ? max(0, (int) input($_GET, 'lote')) : lastDraw((int) $event['id']);
+        screenPage($event, screenData($event, $seen, false), $seen);
         return;
     }
 
@@ -172,7 +173,7 @@ try {
                 throw new DomainException('Selecione um evento para continuar.');
             }
             notice(updateEvent($event, $action));
-            if (in_array($action, ['salvar_brinde', 'remover_brinde', 'sortear_brinde', 'sortear', 'finalizar'], true)) {
+            if (in_array($action, ['salvar_brinde', 'remover_brinde', 'sortear_brinde', 'sortear', 'finalizar', 'trocar_tela'], true)) {
                 $target = linkTo(['evento' => $event['codigo'], 'aba' => 'sorteio']);
             }
         } catch (DomainException $failure) {

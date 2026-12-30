@@ -87,7 +87,9 @@ function drawPrize(int $eventId): string
         throw new DomainException('Na roleta, sorteie até 10 unidades por vez.');
     }
     drawPeople($eventId, array_fill(0, $quantity, $prizeId), $mode);
-    return 'Sorteio de ' . $prize['nome'] . ' feito. O resultado aparece no telão.';
+    return $mode === 'roleta'
+        ? 'Roleta pronta. No telão, clique em “Girar a roleta”.'
+        : 'Sorteio de ' . $prize['nome'] . ' feito. O resultado aparece no telão.';
 }
 
 /** Encerra o sorteio do evento, com suplentes opcionais. Com $drawRemaining, antes sorteia tudo o que resta. */
@@ -141,8 +143,48 @@ function lastDraw(int $eventId): int
     )->fetchColumn();
 }
 
-/** Dados do telão. $seen é o último lote já apresentado; o seguinte vai em "draw" para ser animado. */
-function screenData(array $event, int $seen): array
+/** Telas que o organizador pode escolher para o telão. */
+const SCREENS = [
+    'auto' => 'Automático',
+    'inicio' => 'Abertura',
+    'qr' => 'QR Code',
+    'roleta' => 'Roleta',
+    'ganhadores' => 'Ganhadores',
+];
+
+/** Diz se a tela faz sentido agora: não há QR Code com a lista encerrada, nem ganhadores antes do sorteio. */
+function screenAvailable(string $screen, string $state, int $people, int $winners): bool
+{
+    return match ($screen) {
+        'auto', 'inicio' => true,
+        'qr' => $state === 'open',
+        'roleta' => $state === 'closed' && $people > $winners,
+        'ganhadores' => $winners > 0,
+        default => false,
+    };
+}
+
+/** Salva a tela escolhida. O telão troca na próxima consulta. */
+function chooseScreen(int $eventId, string $state): string
+{
+    $screen = input($_POST, 'tela');
+    if (!screenAvailable($screen, $state, attendanceCount($eventId), count(winners($eventId)))) {
+        throw new DomainException('Esta tela não está disponível agora.');
+    }
+    setScreen($eventId, $screen);
+    return 'Tela do telão: ' . SCREENS[$screen] . '.';
+}
+
+function setScreen(int $eventId, string $screen): void
+{
+    query('UPDATE gazin_eventos_eventos SET telao_tela = ? WHERE id = ?', [$screen, $eventId]);
+}
+
+/**
+ * Dados do telão. $seen é o último lote já apresentado; o seguinte vai em "draw" para ser animado.
+ * Com $revealNext falso, os ganhadores do lote que ainda vai ser apresentado ficam de fora.
+ */
+function screenData(array $event, int $seen, bool $revealNext = true): array
 {
     $id = (int) $event['id'];
     $next = query(
@@ -150,19 +192,27 @@ function screenData(array $event, int $seen): array
           WHERE evento_id = ? AND brinde_id IS NOT NULL AND lote > ? ORDER BY lote LIMIT 1',
         [$id, $seen]
     )->fetch();
+    $state = eventState($event);
+    $count = attendanceCount($id);
+    $winners = winners($id, $next ? ($revealNext ? (int) $next['lote'] : $seen) : null);
+    $screen = $event['telao_tela'];
+    if ($screen === 'auto' || !screenAvailable($screen, $state, $count, count($winners))) {
+        $screen = $state === 'open' ? 'qr' : ($winners ? 'ganhadores' : 'espera');
+    }
     return [
-        'state' => eventState($event),
-        'count' => attendanceCount($id),
-        'winners' => winners($id, $next ? (int) $next['lote'] : null),
+        'state' => $state,
+        'screen' => $screen,
+        'count' => $count,
+        'winners' => $winners,
+        'names' => $screen === 'roleta' ? array_column(peopleInDraw($id, $seen + 1), 'nome') : [],
         'draw' => $next ? drawForScreen($id, (int) $next['lote'], $next['modo']) : null,
     ];
 }
 
-/** Nomes que entram na roleta e a posição de cada ganhador na lista. Usa posição porque pode haver nomes iguais. */
-function drawForScreen(int $eventId, int $draw, string $mode): array
+/** Presentes que concorrem no lote: todos os que não ganharam nos lotes anteriores. */
+function peopleInDraw(int $eventId, int $draw): array
 {
-    // Participam deste lote todos os presentes que não ganharam nos lotes anteriores.
-    $people = query(
+    return query(
         'SELECT p.id, p.nome FROM gazin_eventos_presencas p
           WHERE p.evento_id = ? AND NOT EXISTS (
                 SELECT 1 FROM gazin_eventos_resultados r
@@ -170,6 +220,12 @@ function drawForScreen(int $eventId, int $draw, string $mode): array
           ORDER BY p.id',
         [$eventId, $draw]
     )->fetchAll();
+}
+
+/** Nomes que entram na roleta e a posição de cada ganhador na lista. Usa posição porque pode haver nomes iguais. */
+function drawForScreen(int $eventId, int $draw, string $mode): array
+{
+    $people = peopleInDraw($eventId, $draw);
     $positions = array_flip(array_column($people, 'id'));
     $results = query(
         'SELECT r.presenca_id, b.nome AS brinde FROM gazin_eventos_resultados r

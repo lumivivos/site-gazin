@@ -1,6 +1,6 @@
 'use strict';
 
-// Telão: consulta o servidor a cada 2 segundos e apresenta os sorteios.
+// Telão: consulta o servidor a cada segundo e apresenta os sorteios.
 // Quem decide o ganhador é o servidor (src/draw.php). Aqui só há animação e som.
 
 const wait = (milliseconds) => new Promise((resolve) => { window.setTimeout(resolve, milliseconds); });
@@ -128,6 +128,16 @@ function createSound(button) {
     return { tick: () => tone(1500, 0, .04, .25, 'square'), fanfare, suspense, applause };
 }
 
+function turnWheel(canvas, image, angle) {
+    const context = canvas.getContext('2d');
+    context.clearRect(0, 0, canvas.width, canvas.height);
+    context.save();
+    context.translate(canvas.width / 2, canvas.height / 2);
+    context.rotate(angle);
+    context.drawImage(image, -canvas.width / 2, -canvas.height / 2);
+    context.restore();
+}
+
 // Desenha a roleta uma vez só. A animação apenas gira essa imagem.
 function paintWheel(names) {
     const size = 1400;
@@ -174,11 +184,11 @@ function paintWheel(names) {
     return wheel;
 }
 
-// Confete saindo dos dois cantos de baixo do telão.
+// Confete saindo dos dois cantos de baixo do telão. Lança por alguns segundos e termina quando a última peça sai da tela.
 function throwConfetti(canvas, duration) {
     const context = canvas.getContext('2d');
     const colors = ['#ffffff', '#d1d6ff', '#6b7aff', '#ffd23f', '#ff5d8f', '#87ce2c'];
-    const pieces = [];
+    let pieces = [];
     canvas.width = window.innerWidth;
     canvas.height = window.innerHeight;
     canvas.hidden = false;
@@ -207,14 +217,18 @@ function throwConfetti(canvas, duration) {
         }
     }
 
+    let resolve;
+    const finished = new Promise((done) => { resolve = done; });
+
     function frame(now) {
         if (canvas.run !== run) {
+            resolve();
             return;
         }
         const elapsed = now - start;
         const step = Math.min(.05, Math.max(0, now - last) / 1000);
         last = now;
-        if (elapsed >= nextBurst && elapsed < duration * .55) {
+        if (elapsed >= nextBurst && elapsed < duration) {
             burst();
             nextBurst += 700;
         }
@@ -234,16 +248,28 @@ function throwConfetti(canvas, duration) {
             context.fillRect(-piece.size / 2, -piece.size / 3, piece.size, piece.size * .66);
             context.restore();
         }
-        if (elapsed < duration) {
+        pieces = pieces.filter((piece) => piece.speedY < 0
+            || (piece.y < height + piece.size && piece.x > -piece.size && piece.x < width + piece.size));
+        if (elapsed < duration || pieces.length > 0) {
             window.requestAnimationFrame(frame);
         } else {
             canvas.hidden = true;
+            resolve();
         }
     }
     window.requestAnimationFrame(frame);
+    return finished;
 }
 
-// Apresentação do sorteio: roleta (um giro por ganhador) ou suspense (contagem e revelação).
+// Some aos poucos antes de esconder. O tempo acompanha a animação .leaving do CSS.
+async function leave(node) {
+    node.classList.add('leaving');
+    await wait(500);
+    node.hidden = true;
+    node.classList.remove('leaving');
+}
+
+// Apresentação do sorteio: roleta (um giro por ganhador, iniciado por clique) ou suspense (contagem e revelação).
 function createDrawShow(root, confetti, sound) {
     const find = (name) => root.querySelector(`[data-draw-${name}]`);
     const prize = find('prize');
@@ -252,18 +278,22 @@ function createDrawShow(root, confetti, sound) {
     const nameLine = find('name');
     const status = find('status');
     const canvas = wheelBox.querySelector('canvas');
+    const intro = find('intro');
+    const body = find('body');
+    const spinButton = find('spin');
 
     function reveal(text, prizeName) {
         nameLine.textContent = text;
         nameLine.classList.add('won');
         status.textContent = `${prizeName}: ${text}`;
-        celebrate();
+        return celebrate();
     }
 
+    // Termina quando o último confete sai da tela.
     function celebrate() {
         sound.fanfare();
         sound.applause(4);
-        throwConfetti(confetti, 6500);
+        return throwConfetti(confetti, 3500);
     }
 
     // Usa o maior tamanho em que o nome cabe na tela sem quebrar palavras.
@@ -276,29 +306,63 @@ function createDrawShow(root, confetti, sound) {
         } while (size > 24 && (nameLine.scrollWidth > nameLine.clientWidth || nameLine.offsetHeight > window.innerHeight * .62));
     }
 
+    // A roleta gira devagar até alguém clicar nela ou no botão. Devolve o ângulo em que ela estava.
+    function waitForSpin(image) {
+        return new Promise((resolve) => {
+            const start = performance.now();
+            const clicks = new AbortController();
+            let angle = 0;
+            let waiting = true;
+            function frame(now) {
+                if (waiting) {
+                    angle = Math.max(0, now - start) * .00012;
+                    turnWheel(canvas, image, angle);
+                    window.requestAnimationFrame(frame);
+                }
+            }
+            function begin() {
+                waiting = false;
+                clicks.abort();
+                wheelBox.classList.remove('ready');
+                spinButton.hidden = true;
+                resolve(angle);
+            }
+            spinButton.addEventListener('click', begin, { signal: clicks.signal });
+            wheelBox.addEventListener('click', begin, { signal: clicks.signal });
+            wheelBox.classList.add('ready');
+            spinButton.hidden = false;
+            spinButton.focus({ preventScroll: true });
+            turnWheel(canvas, image, 0);
+            window.requestAnimationFrame(frame);
+        });
+    }
+
+    // Acelera no começo e freia aos poucos até parar.
+    function ease(progress) {
+        const rise = .12;
+        const total = rise / 2 + (1 - rise) / 4;
+        const distance = progress < rise
+            ? progress ** 2 / (2 * rise)
+            : rise / 2 + (1 - rise) / 4 * (1 - (1 - (progress - rise) / (1 - rise)) ** 4);
+        return distance / total;
+    }
+
     // O ponteiro fica à direita: a fatia sorteada para no ângulo zero.
-    function spin(names, winner, duration) {
-        const image = paintWheel(names);
-        const context = canvas.getContext('2d');
-        const slice = 2 * Math.PI / names.length;
+    function spin(image, names, winner, from, duration) {
+        const full = 2 * Math.PI;
+        const slice = full / names.length;
         const offset = .5 + (Math.random() - .5) * .7;
         const turns = Math.max(4, Math.round(duration / 1000));
-        const target = turns * 2 * Math.PI - (winner + offset) * slice;
+        const stop = -(winner + offset) * slice;
+        const target = stop + full * Math.ceil((from + turns * full - stop) / full);
         const start = performance.now();
         let current = -1;
         let lastTick = 0;
-        nameLine.classList.remove('won');
         return new Promise((resolve) => {
             function frame(now) {
                 const progress = Math.min(1, Math.max(0, (now - start) / duration));
-                const angle = target * (1 - (1 - progress) ** 4);
-                context.clearRect(0, 0, canvas.width, canvas.height);
-                context.save();
-                context.translate(canvas.width / 2, canvas.height / 2);
-                context.rotate(angle);
-                context.drawImage(image, -canvas.width / 2, -canvas.height / 2);
-                context.restore();
-                const full = 2 * Math.PI;
+                const angle = from + (target - from) * ease(progress);
+                turnWheel(canvas, image, angle);
                 const index = Math.floor((((-angle % full) + full) % full) / slice) % names.length;
                 if (index !== current) {
                     current = index;
@@ -320,22 +384,34 @@ function createDrawShow(root, confetti, sound) {
 
     async function roulette(draw) {
         const people = draw.names.map((name, index) => ({ name, index }));
-        wheelBox.hidden = false;
         for (const [turn, winner] of draw.winners.entries()) {
+            if (turn > 0) {
+                await leave(wheelBox);
+            }
             const position = people.findIndex((person) => person.index === winner.index);
+            const names = people.map((person) => person.name);
+            const image = paintWheel(names);
             prize.textContent = draw.winners.length > 1 ? `${winner.prize} · ${turn + 1} de ${draw.winners.length}` : winner.prize;
-            await spin(people.map((person) => person.name), position, turn === 0 ? 7500 : 5000);
+            nameLine.textContent = '';
+            nameLine.classList.remove('won');
+            wheelBox.hidden = false;
+            const angle = await waitForSpin(image);
+            await spin(image, names, position, angle, turn === 0 ? 7500 : 6000);
             await wait(350);
-            reveal(people[position].name, winner.prize);
-            await wait(turn === draw.winners.length - 1 ? 5000 : 2800);
+            await reveal(names[position], winner.prize);
+            await wait(500);
             people.splice(position, 1);
         }
     }
 
+    function prizeNames(draw) {
+        const prizes = [...new Set(draw.winners.map((winner) => winner.prize))];
+        return prizes.length === 1 ? prizes[0] : 'Todos os brindes';
+    }
+
     async function suspense(draw) {
         const seconds = 5;
-        const prizes = [...new Set(draw.winners.map((winner) => winner.prize))];
-        prize.textContent = prizes.length === 1 ? prizes[0] : 'Todos os brindes';
+        prize.textContent = prizeNames(draw);
         nameLine.classList.remove('won');
         nameLine.textContent = 'E quem ganhou foi…';
         countdown.hidden = false;
@@ -348,27 +424,35 @@ function createDrawShow(root, confetti, sound) {
         if (draw.winners.length === 1) {
             const prizeName = prize.textContent;
             prize.textContent = `Parabéns! Você ganhou: ${prizeName}`;
-            reveal(draw.names[draw.winners[0].index], prizeName);
+            const finished = reveal(draw.names[draw.winners[0].index], prizeName);
             enlargeName();
-            await wait(7000);
+            await finished;
+            await wait(500);
         } else {
             // Vários ganhadores aparecem juntos na grade do telão.
             celebrate();
         }
     }
 
-    return async (draw) => {
+    // showResult atualiza a tela de trás enquanto a apresentação ainda a cobre.
+    return async (draw, showResult) => {
         nameLine.textContent = '';
-        nameLine.classList.remove('grand');
+        nameLine.classList.remove('grand', 'won');
         nameLine.style.fontSize = '';
+        prize.textContent = '';
         wheelBox.hidden = true;
         countdown.hidden = true;
+        spinButton.hidden = true;
+        body.hidden = true;
+        find('intro-prize').textContent = prizeNames(draw);
+        intro.hidden = false;
         root.hidden = false;
-        try {
-            await (draw.mode === 'roleta' ? roulette : suspense)(draw);
-        } finally {
-            root.hidden = true;
-        }
+        await wait(3000);
+        await leave(intro);
+        body.hidden = false;
+        await (draw.mode === 'roleta' ? roulette : suspense)(draw);
+        showResult();
+        await leave(root);
     };
 }
 
@@ -393,6 +477,7 @@ if (stage) {
     const count = stage.querySelector('[data-stage-count]');
     const countLine = stage.querySelector('[data-stage-count-wrap]');
     const label = stage.querySelector('[data-stage-label]');
+    const idleWheel = stage.querySelector('[data-stage-wheel]');
     const result = stage.querySelector('[data-stage-winners]');
     const error = stage.querySelector('[data-stage-error]');
     const compact = stage.querySelector('[data-stage-compact]');
@@ -402,6 +487,8 @@ if (stage) {
         createSound(stage.querySelector('[data-stage-sound]')),
     );
     let seen = Number(stage.dataset.seen);
+    let compactChosen = false;
+    let idleNames = '';
     const bigCode = stage.querySelector('[data-qr-full]');
     const bigCodeOpen = stage.querySelector('[data-qr-open]');
     let bigCodeFullscreen = false;
@@ -443,34 +530,38 @@ if (stage) {
         }
     });
 
-    function setCompact(active) {
-        stage.classList.toggle('stage-compact', active);
-        compact.setAttribute('aria-pressed', String(active));
-    }
-
-    function enableResultControls() {
-        compact.hidden = result.children.length === 0;
-        setCompact(result.children.length >= 10);
+    function showCompact() {
+        const winnersOnScreen = stage.dataset.view === 'ganhadores';
+        compact.hidden = !winnersOnScreen;
+        compact.setAttribute('aria-pressed', String(compactChosen));
+        stage.classList.toggle('stage-compact', winnersOnScreen && compactChosen);
     }
 
     compact.addEventListener('click', () => {
-        setCompact(!stage.classList.contains('stage-compact'));
+        compactChosen = !compactChosen;
+        showCompact();
     });
 
+    // Mostra a tela escolhida no painel (data.screen, definida em screenData, no PHP).
     function render(data) {
-        const drawn = data.state === 'drawn';
-        const hasWinners = data.winners.length > 0;
-        stage.dataset.state = data.state;
-        open.hidden = data.state !== 'open';
-        label.hidden = !drawn && !hasWinners;
-        if (open.hidden) {
+        const view = data.screen;
+        stage.dataset.view = view;
+        open.hidden = view !== 'qr';
+        closed.hidden = view !== 'espera';
+        idleWheel.hidden = view !== 'roleta';
+        result.hidden = view !== 'ganhadores';
+        label.hidden = view !== 'ganhadores';
+        countLine.hidden = !['qr', 'espera', 'inicio'].includes(view);
+        if (view !== 'qr') {
             closeBigCode();
         }
-        closed.hidden = data.state !== 'closed' || hasWinners;
-        countLine.hidden = drawn || hasWinners;
         count.textContent = data.count;
-        label.textContent = drawn ? 'Resultado do sorteio' : 'Sorteio em andamento';
-        result.hidden = !hasWinners;
+        label.textContent = data.state === 'drawn' ? 'Resultado do sorteio' : 'Sorteio em andamento';
+        const names = data.names.join('\n');
+        if (view === 'roleta' && names !== idleNames) {
+            idleNames = names;
+            turnWheel(idleWheel.querySelector('canvas'), paintWheel(data.names), 0);
+        }
         const shown = result.children.length;
         if (data.winners.length !== shown) {
             result.replaceChildren(...data.winners.map((winner, index) => {
@@ -478,12 +569,31 @@ if (stage) {
                 card.append(element('span', '', winner.brinde), element('strong', '', winner.pessoa));
                 return card;
             }));
-            enableResultControls();
+            compactChosen = data.winners.length >= 10;
         }
+        showCompact();
+    }
+
+    // Ao trocar de tela, a atual some aos poucos antes de a próxima aparecer.
+    async function changeScreen(data) {
+        if (data.screen === stage.dataset.view) {
+            render(data);
+            return;
+        }
+        stage.classList.add('changing');
+        await wait(450);
+        render(data);
+        stage.classList.remove('changing');
+    }
+
+    // Guarda na URL o último lote apresentado: atualizar a página no meio do sorteio recomeça a apresentação.
+    const address = stage.dataset.stage.replace('&estado=1', '');
+    function rememberDraw(draw) {
+        window.history.replaceState(null, '', draw === null ? address : `${address}&lote=${draw}`);
     }
 
     async function updateStage() {
-        let delay = 2000;
+        let delay = 1000;
         try {
             const response = await fetch(`${stage.dataset.stage}&lote=${seen}`, {
                 cache: 'no-store',
@@ -501,13 +611,14 @@ if (stage) {
             if (data.draw) {
                 // Com o telão em segundo plano, o sorteio espera a janela aparecer.
                 await pageVisible();
+                rememberDraw(seen);
+                await showDraw(data.draw, () => render(data));
                 seen = data.draw.id;
-                await showDraw(data.draw);
+                rememberDraw(seen);
                 delay = 300;
-            }
-            render(data);
-            if (data.state === 'drawn' && !data.draw) {
-                return;
+            } else {
+                rememberDraw(null);
+                await changeScreen(data);
             }
         } catch {
             error.hidden = false;
@@ -527,8 +638,7 @@ if (stage) {
     });
     window.addEventListener('pagehide', () => navigator.sendBeacon(signal('fechado')));
 
-    enableResultControls();
-    if (stage.dataset.state !== 'drawn') {
-        window.setTimeout(updateStage, 1000);
-    }
+    compactChosen = result.children.length >= 10;
+    showCompact();
+    updateStage();
 }
